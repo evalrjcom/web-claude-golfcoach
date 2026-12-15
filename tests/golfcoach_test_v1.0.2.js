@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+/*!
+ * golfcoach_test_v1.0.2.js — Golf Coach v1.0.2 CI checks (Node ≥ 18, no dependencies)
+ * Run: node tests/golfcoach_test_v1.0.2.js   (exit code 1 on any failure)
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+const VERSION = '1.0.2';
+const rd = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+let fails = 0, passes = 0;
+function check(name, cond, detail) {
+  if (cond) passes++; else { fails++; console.error('✗ ' + name + (detail ? ' — ' + detail : '')); }
+}
+
+const G = require(path.join(ROOT, 'assets/golfcoach_engine_v' + VERSION + '.js'));
+const K = require(path.join(ROOT, 'assets/golfcoach_contentkit_v' + VERSION + '.js'));
+
+// ---- 1. versions agree everywhere
+check('engine VERSION', G.VERSION === VERSION, G.VERSION);
+check('contentkit VERSION', K.VERSION === VERSION, K.VERSION);
+check('app APP_VERSION', rd('assets/golfcoach_app_v' + VERSION + '.js').includes("APP_VERSION = '" + VERSION + "'"));
+check('SW cache name', rd('golfcoach_sw_v' + VERSION + '.js').includes("'golfcoach-v" + VERSION + "'"));
+check('index title', rd('index.html').includes('<title>Golf Coach v' + VERSION));
+check('manifest name', JSON.parse(rd('manifest.webmanifest')).name.includes('v' + VERSION));
+for (const doc of ['docs/USER_GUIDE_v' + VERSION + '.md', 'docs/DEVELOPER_GUIDE_v' + VERSION + '.md']) {
+  check(doc + ' exists + heading', fs.existsSync(path.join(ROOT, doc)) && rd(doc).split('\n')[0].includes('v' + VERSION));
+}
+check('README heading', rd('README.md').split('\n')[0].includes('v' + VERSION));
+
+// ---- 2. every referenced asset exists (index + SW precache list)
+const html = rd('index.html');
+const refs = [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith('http'));
+for (const r of refs) check('index ref exists: ' + r, fs.existsSync(path.join(ROOT, r)));
+const sw = rd('golfcoach_sw_v' + VERSION + '.js');
+const swAssets = [...sw.matchAll(/'\.\/([^']+)'/g)].map((m) => m[1]).filter(Boolean);
+for (const a of swAssets) check('SW asset exists: ' + a, fs.existsSync(path.join(ROOT, a)));
+check('no innerHTML/eval in app code', !/innerHTML\s*=|\beval\(|new Function\(/.test(rd('assets/golfcoach_app_v' + VERSION + '.js') + rd('assets/golfcoach_engine_v' + VERSION + '.js')));
+
+// ---- 3. content JSON validates with zero errors and zero warnings
+const raw = JSON.parse(rd('assets/golfcoach_content_v' + VERSION + '.json'));
+const v = K.validate(raw, { clubs: Object.keys(G.CLUBS), swings: Object.keys(G.SWINGS) });
+check('content valid', v.ok, v.errors.join('; '));
+check('content has no warnings', v.warnings.length === 0, v.warnings.join(' | '));
+// validator rejects/drops bad entries
+const bad = JSON.parse(JSON.stringify(raw)); bad.DRILLS.push({ id: '__proto__', name: 'x' }); bad.FAULTS[0].drills.push('missing');
+const vb = K.validate(bad, { clubs: Object.keys(G.CLUBS), swings: Object.keys(G.SWINGS) });
+check('validator drops invalid drill', vb.content.DRILLS.length === raw.DRILLS.length);
+check('validator strips unknown drill refs', !vb.content.FAULTS[0].drills.includes('missing'));
+check('validator rejects non-object', !K.validate(null).ok);
+
+// ---- 4. engine invariants for every club × swing
+const e = G.createEngine();
+const finite = (P) => ['hand', 'hosel', 'head', 'pelvis', 'shoulderC'].every((k) => ['x', 'y', 'z'].every((a) => Number.isFinite(P[k][a])));
+for (const club of Object.keys(G.CLUBS)) {
+  const swings = G.CLUBS[club].kind === 'full' ? ['full', 'three_quarter', 'half'] : [G.CLUBS[club].kind === 'chip' ? 'chip' : 'putt'];
+  for (const sw of swings) {
+    e.set({ club, swing: sw });
+    const tag = club + '/' + sw;
+    const want = G.CLUBS[club].kind === 'full' ? 3 : 2;
+    check(tag + ' tempo ' + want + ':1', Math.abs(e.tempoRatio().ratio - want) < 0.01, e.tempoRatio().ratio.toFixed(3));
+    const Pi = e.poseAt(e.keyTime(e.timeline.impIdx)), b = e.setup.ball;
+    const miss = Math.hypot(Pi.hosel.x - b.x, Pi.hosel.z - (b.z - e.club.headLen * 0.5));
+    check(tag + ' clubhead reaches ball at impact', miss < 0.035, (miss * 100).toFixed(1) + ' cm');
+    if (Number.isFinite(G.CLUBS[club].gapIn)) {
+      const gap = e.measure(e.poseAt(0)).handGap / 0.0254;
+      check(tag + ' address hand gap ≈ spec', Math.abs(gap - G.CLUBS[club].gapIn) < 0.3, gap.toFixed(2) + ' in');
+    }
+    let maxStretch = 0, ok = true;
+    for (let t = 0; t <= e.duration; t += 1 / 60) {
+      const P = e.poseAt(t);
+      if (!finite(P)) { ok = false; break; }
+      maxStretch = Math.max(maxStretch, P.leadArm.stretch, P.trailArm.stretch);
+    }
+    check(tag + ' all frames finite', ok);
+    check(tag + ' arm stretch < 5 cm', maxStretch < 0.05, (maxStretch * 100).toFixed(1) + ' cm');
+    check(tag + ' segmentAt(keyTime(i)) === i', e.keys.every((k, i) => e.segmentAt(e.keyTime(i)) === i));
+  }
+}
+check('NaN time is safe', finite(e.poseAt(NaN)));
+
+console.log((fails ? '✗ ' : '✓ ') + passes + ' passed, ' + fails + ' failed');
+process.exit(fails ? 1 : 0);

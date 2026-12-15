@@ -1,9 +1,9 @@
-# Golf Coach v1.0.1 — Developer Guide
+# Golf Coach v1.0.2 — Developer Guide
 
 ## Architecture
-The app is static and has no build step. Script load order is: engine, then data, then app.
+The app is static and has no build step. Script load order is: engine, then contentkit, then app. Boot is asynchronous: the content JSON and the IndexedDB state load in parallel, then `startApp()` builds the UI.
 
-- **`assets/golfcoach_engine_v1.0.1.js`** (`window.GolfEngine`, or `module.exports` in Node)
+- **`assets/golfcoach_engine_v1.0.2.js`** (`window.GolfEngine`, or `module.exports` in Node)
   - World frame for a right-handed golfer: +x points to the target, +y is up, +z points from the golfer toward the ball. Units are metres.
   - `CLUBS` holds one setup per club: length, lie, address lie (`addrLie`), stance, ball x, hands z, address and impact shaft lean, spine bend and tilt, pelvis offsets and weight spec.
   - Keyframes: `FULL_KEYS` (P1–P10), `CHIP_KEYS` and `PUTT_KEYS`. Each key sets these channels:
@@ -28,30 +28,69 @@ The app is static and has no build step. Script load order is: engine, then data
   - `measure()` turns a solved pose into coaching metrics. Lead-side weight is a centre-of-mass proxy anchored to each club's address spec.
   - Club and hand paths are precomputed at 240 Hz when the setup is rebuilt, so the path overlay costs O(1) per frame.
   - Renderer: perspective projection with an orbit camera and a painter's sort of capsules, spheres and polygons. It sizes for devicePixelRatio (capped at 2) and has a left-handed mirror.
-- **`assets/golfcoach_data_v1.0.1.js`** (`window.GolfData`): frozen content (phases, pros, specs, grip, posture, drills, faults, plan, quiz).
-- **`assets/golfcoach_app_v1.0.1.js`**: controller.
+- **`assets/golfcoach_content_v1.0.2.json`**: coaching content. **`assets/golfcoach_contentkit_v1.0.2.js`** (`window.GolfContent`, or `module.exports` in Node) loads it with a 10 s timeout and a 2 MB limit, then validates it:
+  - Missing sections are fatal; the app shows an error card with a Retry button.
+  - Invalid entries are dropped with console warnings.
+  - Cross-references are checked: faults to drill ids, phases to pro ids, and presets to club, swing and camera.
+  - Keys are copied from a whitelist (safe against prototype pollution), and the result is deep-frozen.
+- **`assets/golfcoach_render_worker_v1.0.2.js`**: the page transfers `#stage` to an OffscreenCanvas. The worker runs its own engine instance, kept in sync through `config` messages sent from `engineSet()`. Frame messages are small and coalesced (latest frame wins) to one draw per worker rAF.
+  - If OffscreenCanvas or workers are missing, the page draws on the main thread instead.
+  - A worker error swaps in a fresh `<canvas>` (a transferred canvas can never get a 2D context again) and rebinds the listeners.
+  - `?noworker` forces the main-thread path.
+- **`assets/golfcoach_app_v1.0.2.js`**: controller.
   - The rAF loop runs only while playing, while tempo practice is on, or while the camera is tweening.
   - Panels for the seven tabs are built with `h()`, a DOM builder that only uses textContent.
   - The tempo trainer schedules tones on the Web Audio clock with 200 ms lookahead, and animation time is derived from the same clock.
 
+## Storage
+IndexedDB database `golfcoach`, object store `kv`, key `state`:
+- Writes are debounced by 300 ms and use a detached snapshot.
+- Pending writes are flushed on `pagehide` and when the tab is hidden.
+- A quota error shows one toast.
+- On first run, data from the legacy localStorage key `golfcoach.v1` is migrated and then removed.
+- Fallbacks: localStorage, then memory only. `GolfCoachDebug.storage` shows which backend is active.
+
+## Wake Lock
+`wake.hold()` and `wake.release()` keep a reference count, used by tempo practice and drill timers. The lock is re-acquired when the tab becomes visible again. A request still in flight is released if nobody wants the lock any more.
+
+## Editing content (coaches)
+All fields are strings of at most 800 characters unless noted.
+
+| Section | Required fields | Rules |
+|---|---|---|
+| `DRILLS[]` | `id name cat level mins reps goal setup steps[] cue check preset` | `id` matches `^[a-z0-9_-]{1,32}$` and is unique. `cat` is one of Setup, Full swing, Short game or Putting. `level` is Rookie, Club or Pro. `mins` is 1–240. `preset` has `club` (an engine club id), `swing` (an engine swing id), `cam` (face, dtl, three or top) and optional `phase` 0–9, plus optional overlay booleans |
+| `FAULTS[]` | `id name see causes[] fix[] drills[] preset` | Unknown drill ids are removed |
+| `PHASES{P1..}` | `title cue checks[]` plus optional `tip mistake pro` | `pro` must be a key in `PROS` |
+| `PROS{id}` | `who source idea apply` | Paraphrase only. No direct quotations |
+| `SPECS{clubId}` | `stance ball weight tilt bend knee leanA leanI hands strike thought` | One entry per engine club |
+| `QUIZ[]` | `q a[2..6] c` | `c` is the index of the correct answer. At least 4 questions |
+| `PLAN[]` | `week(1–9) theme sessions[{name, tasks[]}]` | At most 10 sessions per week and 10 tasks per session |
+
 ## Testing
 ```bash
-node -e "const G=require('./assets/golfcoach_engine_v1.0.1.js'); const e=G.createEngine().set({club:'driver'}); console.log(e.tempoRatio(), e.measure(e.poseAt(0)))"
+node tests/golfcoach_test_v1.0.2.js   # 135 checks; the CI runs the same script before every deploy
 python3 -m http.server 8000
 ```
-Headless Chrome / Playwright screenshots of each tab at 1400×900 and 390×844 were used to verify v1.0.1, with zero console errors.
+The engine's `_test` export includes `solveSetup` and `handGap` for posture experiments.
+
+## CI / deploy
+`.github/workflows/golfcoach_ci_pages_v1.0.2.yml`:
+1. A `test` job runs on Node 20 and executes the checks plus `node --check` on every script.
+2. If the tests pass on `main`, a `deploy` job copies only the runtime files into `_site` and publishes them with `deploy-pages@v4`.
+3. Set the Pages source to **GitHub Actions** once.
+Headless Chrome / Playwright screenshots of each tab at 1400×900 and 390×844 were used to verify v1.0.2, with zero console errors.
 
 ## Security model
 - The CSP meta tag allows only `'self'` for scripts and styles. There is no inline script or style attribute: style changes go through CSSOM only. `object-src 'none'`, `base-uri 'none'` and `form-action 'none'` are set.
 - No `innerHTML`, `eval` or `Function` anywhere. All user text, such as practice notes, is rendered with `textContent`.
-- localStorage and imported backups go through `sanitizeStore`, which applies:
+- Stored state (IndexedDB, legacy localStorage) and imported backups go through `sanitizeStore`, which applies:
   - a type whitelist
   - date, minutes and focus validation
   - a 500-character limit on notes
   - a maximum of 1,000 log entries
   - a 512 KB import limit and 600 KB stored-data limit
 - The service worker caches only same-origin GET requests. Navigation is network-first, and versioned assets are cache-first. Caches from older versions are deleted on activate.
-- No third-party requests, fonts, analytics or trackers.
+- No third-party requests, fonts, analytics or trackers. The only fetch is the same-origin content JSON (`connect-src 'self'`). The worker loads from `'self'` (`worker-src 'self'`), and it whitelists overlay flags and number-checks every message field.
 
 ## Versioning
 Every versioned name changes together on a release:
@@ -67,6 +106,15 @@ Every versioned name changes together on a release:
 Search for the old version string before tagging a release.
 
 ## Changelog
+
+### v1.0.2 (implemented the v1.0.1 audit suggestions)
+- **Posture geometry.** The hip joints moved 3 cm forward, over the heels. Thighs now start ahead of the joint (`THIGH_FWD`) and use one radius for drawing and measuring. `solveSetup()` uses a damped secant method to solve each club's hand position so the butt-to-thigh gap equals its `gapIn` spec (driver 7 in through chip 3.5 in). The Setup tab shows the measured gap and the shaft angle at address. The long clubs were retuned to a hands-low address so the lead arm hangs straight, and the trail shoulder gets a larger protraction allowance.
+- **OffscreenCanvas render worker**, with an automatic main-thread fallback.
+- **Ctrl/⌘ + wheel zoom.** A plain wheel scrolls the page, and trackpad pinch still zooms.
+- **CI and Pages workflow**, plus a 135-check Node test suite.
+- **IndexedDB storage**, with migration from localStorage and a quota warning.
+- **Coaching content moved to validated JSON** (`golfcoach_data_*.js` removed).
+- **Screen Wake Lock** during tempo practice and drill timers.
 
 ### v1.0.1 (audit release)
 In-code markers: every change is tagged `v1.0.1 FIX` or `v1.0.1 PERF`.

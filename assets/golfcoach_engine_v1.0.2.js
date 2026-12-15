@@ -1,5 +1,5 @@
 /*!
- * golfcoach_engine_v1.0.1.js — Golf Coach v1.0.1 swing engine
+ * golfcoach_engine_v1.0.2.js — Golf Coach v1.0.2 swing engine
  * 3D forward/inverse-kinematics golfer, P1–P10 keyframe timeline, club setups,
  * and a dependency-free Canvas2D renderer with orbit camera and coaching overlays.
  *
@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
 
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const D2R = Math.PI / 180;
   const R2D = 180 / Math.PI;
   const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -40,9 +40,17 @@
   const BODY = Object.freeze({
     ankleY: 0.08, shin: 0.44, thigh: 0.44, hipHalf: 0.095, spine: 0.52,
     shoulderHalf: 0.18, neck: 0.07, headR: 0.105, upper: 0.28, fore: 0.30,
-    maxProtract: 0.08 // shoulder blade reach allowance before an arm is drawn stretched
+    maxProtract: 0.08, // shoulder blade reach allowance before an arm is drawn stretched
+    maxProtractTrail: 0.13 // v1.0.2: trail shoulder drops/reaches further (trail hand is lower on the grip)
   });
   const BALL_R = 0.02135;
+  // v1.0.2: hip joints sit over the heels (was 3 cm further back), thighs drawn and measured with one radius,
+  // so the address "hands-to-thigh" gap can be measured honestly and solved to the teaching spec.
+  const HIP_FWD = 0.03;
+  const THIGH_R = 0.085;
+  // The femur angles forward from a deep hip socket: the thigh's mass (and front surface) sits ahead of the joint.
+  // Model it by starting the drawn/measured thigh THIGH_FWD in front of the hip joint along the pelvis normal.
+  const THIGH_FWD = 0.07;
   const ARM_REACH = 0.574; // comfortable extended lead-arm reach, shoulder → lead-hand centre
 
   // ---------- club setups: beginner reference specs (typical men's standard; women's ≈1 in shorter) ----------
@@ -50,22 +58,22 @@
   // leanA/leanI = shaft lean at address/impact (deg, + = hands toward target), bend/side = spine (deg),
   // shiftX = pelvis offset at address for weight distribution, headLen/headRad = clubhead draw size.
   const CLUBS = Object.freeze({
-    driver: { id: 'driver', name: 'Driver', lenIn: 45.5, len: 1.156, lie: 58, addrLie: 51, pzAdj: -0.035, grip: 0.08, stance: 0.50, ballX: 0.19, tee: true,
-      handsZ: 0.40, leanA: 0, leanI: 0, bend: 35, side: 11, shiftX: -0.03, headLen: 0.115, headRad: 0.028,
+    driver: { id: 'driver', name: 'Driver', gapIn: 7, lenIn: 45.5, len: 1.156, lie: 58, addrLie: 46, pzAdj: -0.03, /* v1.0.2 retuned: hands-low address so the lead arm hangs straight */ grip: 0.08, stance: 0.50, ballX: 0.19, tee: true,
+      handsZ: 0.40, leanA: 0, leanI: 0, bend: 33, side: 12, shiftX: -0.03, headLen: 0.115, headRad: 0.028,
       weight: '40 / 60', lead: 40, pyAdj: -0.03, kind: 'full' },
-    wood3: { id: 'wood3', name: '3-Wood', lenIn: 43, len: 1.092, lie: 57.5, addrLie: 53, pzAdj: -0.02, grip: 0.07, stance: 0.47, ballX: 0.13, tee: false,
-      handsZ: 0.38, leanA: 0, leanI: 2, bend: 35, side: 9, shiftX: -0.015, headLen: 0.10, headRad: 0.022,
+    wood3: { id: 'wood3', name: '3-Wood', gapIn: 6.5, lenIn: 43, len: 1.092, lie: 57.5, addrLie: 49, pzAdj: -0.01, /* v1.0.2 retuned */ grip: 0.07, stance: 0.47, ballX: 0.13, tee: false,
+      handsZ: 0.38, leanA: 0, leanI: 2, bend: 34, side: 10, shiftX: -0.015, headLen: 0.10, headRad: 0.022,
       weight: '45 / 55', lead: 45, pyAdj: -0.022, kind: 'full' },
-    hybrid: { id: 'hybrid', name: 'Hybrid', lenIn: 40, len: 1.016, lie: 60, addrLie: 57.5, stance: 0.44, ballX: 0.07, tee: false,
-      handsZ: 0.33, leanA: 2, leanI: 5, bend: 36, side: 7, shiftX: 0, headLen: 0.09, headRad: 0.018,
+    hybrid: { id: 'hybrid', name: 'Hybrid', gapIn: 6, lenIn: 40, len: 1.016, lie: 60, addrLie: 54, pzAdj: -0.02, /* v1.0.2 retuned */ stance: 0.44, ballX: 0.07, tee: false,
+      handsZ: 0.33, leanA: 2, leanI: 5, bend: 35, side: 7, shiftX: 0, headLen: 0.09, headRad: 0.018,
       weight: '50 / 50', lead: 50, pyAdj: -0.012, kind: 'full' },
-    iron7: { id: 'iron7', name: '7-Iron', lenIn: 37, len: 0.940, lie: 62.5, stance: 0.40, ballX: 0.01, tee: false,
+    iron7: { id: 'iron7', name: '7-Iron', gapIn: 5, lenIn: 37, len: 0.940, lie: 62.5, stance: 0.40, ballX: 0.01, tee: false,
       handsZ: 0.31, leanA: 3, leanI: 9, bend: 38, side: 6, shiftX: 0.01, headLen: 0.075, headRad: 0.014,
       weight: '50 / 50 → 55 / 45', lead: 52, pyAdj: 0, kind: 'full' },
-    wedge: { id: 'wedge', name: 'Pitching Wedge', lenIn: 35.75, len: 0.908, lie: 64, stance: 0.34, ballX: 0.0, tee: false,
+    wedge: { id: 'wedge', name: 'Pitching Wedge', gapIn: 4.5, lenIn: 35.75, len: 0.908, lie: 64, stance: 0.34, ballX: 0.0, tee: false,
       handsZ: 0.30, leanA: 5, leanI: 11, bend: 40, side: 4, shiftX: 0.02, headLen: 0.075, headRad: 0.014,
       weight: '55 / 45', lead: 55, pyAdj: 0.004, kind: 'full' },
-    chip: { id: 'chip', name: 'Chip (PW / 9-iron)', lenIn: 35.75, len: 0.88, lie: 64, stance: 0.22, ballX: -0.03, tee: false,
+    chip: { id: 'chip', name: 'Chip (PW / 9-iron)', gapIn: 3.5, lenIn: 35.75, len: 0.88, lie: 64, stance: 0.22, ballX: -0.03, tee: false,
       handsZ: 0.28, leanA: 12, leanI: 14, bend: 41, side: 2, shiftX: 0.05, headLen: 0.075, headRad: 0.014,
       weight: '65 / 35', lead: 65, pyAdj: 0, kind: 'chip' },
     putter: { id: 'putter', name: 'Putter', lenIn: 34, len: 0.864, lie: 70, stance: 0.32, ballX: 0.04, tee: false,
@@ -129,20 +137,21 @@
     return V(Math.sin(l) * Math.sin(s), Math.sin(l) * Math.cos(s), -Math.cos(l));
   }
 
-  function makeSetup(club) {
+  function makeSetup(club, handsZOverride) {
+    const handsZ = Number.isFinite(handsZOverride) ? handsZOverride : club.handsZ;
     // lead-hand centre to hosel; long clubs are gripped ~1 in down and set slightly "hands-low"
     const Lh = club.len - (club.grip || 0.06);
     const lieA = club.addrLie || club.lie;
     const up = shaftUp(lieA, club.leanA);
     const ballY = club.tee ? 0.056 : BALL_R;
-    const hoselZ = club.handsZ + Lh * Math.cos(lieA * D2R);
+    const hoselZ = handsZ + Lh * Math.cos(lieA * D2R);
     const ball = V(club.ballX, ballY, hoselZ + club.headLen * 0.5);
     const hosel = V(club.ballX - (BALL_R + club.headRad * 0.6), club.headRad, hoselZ);
     const handsA = add(hosel, scl(up, Lh));
     const upI = shaftUp(lieA + 2.5, club.leanI);
     const hoselI = V(club.ballX - BALL_R * 0.7, club.headRad, hoselZ);
     const handsI = add(hoselI, scl(upI, Lh));
-    return { club, Lh, ball, hosel, handsA, handsI, dirA: scl(up, -1), dirI: scl(upI, -1) };
+    return { club, Lh, ball, hosel, handsA, handsI, handsZ, dirA: scl(up, -1), dirI: scl(upI, -1) };
   }
 
   const REF_SETUP = makeSetup(CLUBS.iron7);
@@ -194,7 +203,7 @@
   function resolvePuttKeys(setup) {
     const c = setup.club;
     // pendulum pivot ≈ between the shoulders at address
-    const pivot = V(0, 0.925 + BODY.spine * Math.cos(c.bend * D2R) + 0.02, -0.10 + BODY.spine * Math.sin(c.bend * D2R));
+    const pivot = V(0, 0.925 + BODY.spine * Math.cos(c.bend * D2R) + 0.02, -0.10 + HIP_FWD + BODY.spine * Math.sin(c.bend * D2R)); // v1.0.2: track HIP_FWD
     const zAxis = V(0, 0, 1);
     return PUTT_KEYS.map((k) => {
       const o = Object.assign({}, k);
@@ -267,12 +276,12 @@
     return { mid, end: add(root, scl(n, reach)), stretch: dist - reach };
   }
 
-  function solveArm(shoulder, target, pole) {
+  function solveArm(shoulder, target, pole, maxShift) {
     const L = BODY.upper + BODY.fore;
     const d = vlen(sub(target, shoulder));
     let sh = shoulder;
     if (d > L - 0.005) { // scapular protraction toward the hands before the arm straightens fully
-      const shift = Math.min(d - (L - 0.005), BODY.maxProtract);
+      const shift = Math.min(d - (L - 0.005), maxShift || BODY.maxProtract);
       sh = add(shoulder, scl(norm(sub(target, shoulder)), shift));
     }
     const r = ik2(sh, target, BODY.upper, BODY.fore, pole);
@@ -293,11 +302,14 @@
     P.trailHeel = lerpV(V(-w + 0.01, 0.02, -0.05), V(-w + 0.06, 0.27, 0.10), h);
     // pelvis
     const pt = c[9] * D2R;
-    P.pelvis = V(c[10], c[11], c[12]);
+    P.pelvis = V(c[10], c[11], c[12] + HIP_FWD); // v1.0.2: HIP_FWD applies to every key set (full, chip, putt)
     const plat = V(Math.cos(pt), 0, Math.sin(pt));
     P.pelvisLat = plat;
     P.leadHip = add(P.pelvis, scl(plat, BODY.hipHalf));
     P.trailHip = sub(P.pelvis, scl(plat, BODY.hipHalf));
+    const pn = V(-Math.sin(pt), 0, Math.cos(pt)); // pelvis forward normal
+    P.leadThighTop = add(P.leadHip, scl(pn, THIGH_FWD)); // v1.0.2: visible/measured thigh starts ahead of the joint
+    P.trailThighTop = add(P.trailHip, scl(pn, THIGH_FWD));
     const kl = ik2(P.leadHip, P.leadAnkle, BODY.thigh, BODY.shin, V(0.25, 0, 1));
     const kt = ik2(P.trailHip, P.trailAnkle, BODY.thigh, BODY.shin, V(-0.15, 0, 1));
     P.leadKnee = kl.mid; P.trailKnee = kt.mid;
@@ -333,7 +345,7 @@
     P.clubTip = add(P.hosel, scl(toe, club.headLen));
     // arms
     const la = solveArm(P.leadShoulder, P.hand, norm(add(V(0, -1, 0), scl(l, 0.45))));
-    const ta = solveArm(P.trailShoulder, P.trailHand, norm(add(V(0, -1, 0), scl(l, -0.35))));
+    const ta = solveArm(P.trailShoulder, P.trailHand, norm(add(V(0, -1, 0), scl(l, -0.35))), BODY.maxProtractTrail);
     P.leadArm = la; P.trailArm = ta;
     // gaze
     const tgt = V(25, 0, setup.ball.z);
@@ -341,6 +353,38 @@
     P.gaze = norm(sub(look, P.head), V(0, -1, 0));
     P.stance = club.stance;
     return P;
+  }
+
+  // ---------- address hand gap (v1.0.2) ----------
+  function segDist(p, a, b) {
+    const ab = sub(b, a), ap = sub(p, a);
+    const t = clamp(dot(ab, ap) / Math.max(1e-9, dot(ab, ab)), 0, 1);
+    return vlen(sub(ap, scl(ab, t)));
+  }
+  // butt of the grip → nearest thigh surface (m). Teaching cue: "a fist to a hand-span".
+  function handGap(P) {
+    return Math.min(segDist(P.butt, P.leadThighTop, P.leadKnee), segDist(P.butt, P.trailThighTop, P.trailKnee)) - THIGH_R;
+  }
+  // Solve handsZ so the address gap equals club.gapIn. Gap is monotone in handsZ (pelvis/thighs don't
+  // depend on the hands), so a damped secant converges in a few steps — a handful of pose solves per rebuild.
+  function solveSetup(club) {
+    if (!Number.isFinite(club.gapIn)) return makeSetup(club);
+    const target = club.gapIn * 0.0254;
+    const addrKey = club.kind === 'chip' ? CHIP_KEYS[0] : club.kind === 'putt' ? PUTT_KEYS[0] : FULL_KEYS[0];
+    const gapAt = (z) => {
+      const su = makeSetup(club, z);
+      const k = Object.assign({}, addrKey, { h: [su.handsA.x, su.handsA.y, su.handsA.z], c: [su.dirA.x, su.dirA.y, su.dirA.z],
+        bend: club.bend, side: club.kind === 'full' ? club.side : addrKey.side, px: (addrKey.px || 0) + club.shiftX,
+        py: addrKey.py + (club.kind === 'full' ? (club.pyAdj || 0) : 0), pz: addrKey.pz + (club.pzAdj || 0) });
+      return handGap(solvePose(keyToChannels(k), su));
+    };
+    let z0 = club.handsZ, g0 = gapAt(z0), z1 = z0 - (g0 - target), g1 = gapAt(z1);
+    for (let i = 0; i < 6 && Math.abs(g1 - target) > 0.002; i++) {
+      const slope = Math.abs(g1 - g0) > 1e-6 ? (g1 - g0) / (z1 - z0) : 1;
+      const z2 = clamp(z1 - (g1 - target) / slope, 0.15, 0.55);
+      z0 = z1; g0 = g1; z1 = z2; g1 = gapAt(z1);
+    }
+    return makeSetup(club, z1);
   }
 
   // ---------- coaching metrics measured from a solved pose ----------
@@ -363,7 +407,7 @@
       spineFwd: fwd, spineTilt: tilt, hipTurn: hip, shoulderTurn: shoulderLine,
       xFactor: shoulderLine - hip, leadKnee: knee(P.leadHip, P.leadKnee, P.leadAnkle),
       trailKnee: knee(P.trailHip, P.trailKnee, P.trailAnkle), hinge, leadElbowBend: elbow, shaftLean: showLean ? lean : null,
-      leadWeight: lead, handsHeight: P.hand.y, ballDist: setup.ball.z
+      leadWeight: lead, handsHeight: P.hand.y, ballDist: setup.ball.z, handGap: handGap(P)
     };
   }
 
@@ -378,7 +422,7 @@
       if (club.kind === 'chip') st.swingId = 'chip';
       else if (club.kind === 'putt') st.swingId = 'putt';
       else if (st.swingId === 'chip' || st.swingId === 'putt') st.swingId = 'full';
-      const setup = makeSetup(club);
+      const setup = solveSetup(club); // v1.0.2: hands placed from the hand-gap spec instead of a fixed handsZ
       let keys;
       if (st.swingId === 'chip') keys = resolveChipKeys(setup);
       else if (st.swingId === 'putt') keys = resolvePuttKeys(setup);
@@ -469,6 +513,7 @@
       },
       get clubId() { return st.clubId; },
       get swingId() { return st.swingId; },
+      get tempo() { return st.tempo ? { back: st.tempo.back, down: st.tempo.down } : null; }, // v1.0.2: lets the render worker mirror state
       get club() { return st.setup.club; },
       get setup() { return st.setup; },
       get timeline() { return st.tl; },
@@ -522,12 +567,17 @@
     let basis = null;
     let sizeDirty = true; // v1.0.1 PERF: getBoundingClientRect() ran every frame (forced layout after HUD writes)
 
+    let given = null; // v1.0.2: {w,h,dpr} pushed by the host page (required for OffscreenCanvas)
     function resize() {
       if (!sizeDirty && W > 0) return;
       sizeDirty = false;
-      const r = canvas.getBoundingClientRect();
-      dpr = Math.min(2, (root.devicePixelRatio || 1));
-      const w = Math.max(240, Math.round(r.width)), h = Math.max(200, Math.round(r.height));
+      let rw, rh;
+      if (given) { rw = given.w; rh = given.h; dpr = given.dpr; }
+      else if (typeof canvas.getBoundingClientRect === 'function') {
+        const r = canvas.getBoundingClientRect(); rw = r.width; rh = r.height;
+        dpr = Math.min(2, (root.devicePixelRatio || 1));
+      } else { rw = canvas.width || 640; rh = canvas.height || 480; dpr = 1; }
+      const w = Math.max(240, Math.round(rw)), h = Math.max(200, Math.round(rh));
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
       }
@@ -637,11 +687,11 @@
       capsule(list, P.leadHeel, P.leadToe, 0.045, col('shoe'), edge);
       capsule(list, P.trailHeel, P.trailToe, 0.045, col('shoe'), edge);
       // legs
-      capsule(list, P.leadHip, P.leadKnee, 0.075, col('pants'), edge);
+      capsule(list, P.leadThighTop, P.leadKnee, THIGH_R, col('pants'), edge);
       capsule(list, P.leadKnee, P.leadAnkle, 0.058, col('pants'), edge);
-      capsule(list, P.trailHip, P.trailKnee, 0.075, col('pantsDark'), edge);
+      capsule(list, P.trailThighTop, P.trailKnee, THIGH_R, col('pantsDark'), edge);
       capsule(list, P.trailKnee, P.trailAnkle, 0.058, col('pantsDark'), edge);
-      capsule(list, P.leadHip, P.trailHip, 0.09, col('pants'), edge);
+      capsule(list, P.leadThighTop, P.trailThighTop, 0.10, col('pants'), edge); // v1.0.2: pelvis volume follows the thigh tops
       // torso as filled quad + spine capsule for volume
       const tq = [P.leadHip, P.leadShoulder, P.trailShoulder, P.trailHip];
       poly(list, tq.map((p) => add(p, scl(P.chestN, 0.02))), col('shirt'), edge, 0.0);
@@ -761,11 +811,16 @@
     return {
       draw, resize, cam,
       invalidateSize() { sizeDirty = true; },
+      setSize(w, h, d) { // v1.0.2: host-measured size; clamps guard against bogus messages
+        if (!Number.isFinite(w) || !Number.isFinite(h)) return;
+        given = { w: clamp(w, 1, 8192), h: clamp(h, 1, 8192), dpr: clamp(Number.isFinite(d) ? d : 1, 0.5, 2) };
+        sizeDirty = true;
+      },
       get size() { return { w: W, h: H }; }
     };
   }
 
-  const GolfEngine = { VERSION, CLUBS, SWINGS, BODY, createEngine, createRenderer, _test: { solvePose, measure, makeSetup, ik2 } };
+  const GolfEngine = { VERSION, CLUBS, SWINGS, BODY, createEngine, createRenderer, _test: { solvePose, measure, makeSetup, solveSetup, handGap, ik2 } };
   if (typeof module !== 'undefined' && module.exports) module.exports = GolfEngine;
   else root.GolfEngine = GolfEngine;
-})(typeof window !== 'undefined' ? window : globalThis);
+})(typeof window !== 'undefined' ? window : typeof self !== 'undefined' ? self : globalThis); // v1.0.2: also loads in a Worker

@@ -1,0 +1,56 @@
+# golfcoach_ci_pages_v1.0.2.yml — Golf Coach v1.0.2 CI + GitHub Pages deploy
+# One-time setup: repo Settings → Pages → Source: "GitHub Actions".
+# Every push to main runs the Node checks (versions, asset references, content validation, engine invariants);
+# only a green test job deploys. Pull requests run the tests without deploying.
+name: CI and Pages (v1.0.2)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Engine, content and version checks
+        run: node tests/golfcoach_test_v1.0.2.js
+      - name: Syntax check all scripts
+        run: for f in assets/*.js golfcoach_sw_*.js tests/*.js; do node --check "$f"; done
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble site (runtime files only — no tests/CI config)
+        run: |
+          mkdir -p _site
+          cp -r index.html manifest.webmanifest .nojekyll golfcoach_sw_v*.js assets docs README.md _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

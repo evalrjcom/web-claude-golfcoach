@@ -1,6 +1,6 @@
-# Golf Coach v1.0.1 — Beginner swing studio
+# Golf Coach v1.0.2 — Beginner swing studio
 
-> v1.0.1 is an audit and bug-fix release. See the changelog in docs/DEVELOPER_GUIDE_v1.0.1.md.
+> v1.0.2 adds an OffscreenCanvas render worker, IndexedDB storage, JSON coaching content, a CI and Pages pipeline, Screen Wake Lock, Ctrl/⌘+scroll zoom, and an address posture solved to the hand-gap spec. See the changelog in docs/DEVELOPER_GUIDE_v1.0.2.md.
 
 **Live app:** https://evalrjcom.github.io/web-claude-golfcoach/
 
@@ -30,15 +30,19 @@ The app has no build step and no dependencies, and it makes no network requests.
 
 ```
 index.html                         entry point (CSP-locked)
-golfcoach_sw_v1.0.1.js             offline service worker
+golfcoach_sw_v1.0.2.js             offline service worker
 manifest.webmanifest
-assets/golfcoach_engine_v1.0.1.js  swing engine + renderer (also loadable in Node for tests)
-assets/golfcoach_data_v1.0.1.js    coaching content
-assets/golfcoach_app_v1.0.1.js     UI controller
-assets/golfcoach_v1.0.1.css        styles
-assets/golfcoach_icon_v1.0.1.svg   icon
-docs/USER_GUIDE_v1.0.1.md
-docs/DEVELOPER_GUIDE_v1.0.1.md
+assets/golfcoach_engine_v1.0.2.js         swing engine + renderer (browser, worker and Node)
+assets/golfcoach_render_worker_v1.0.2.js  OffscreenCanvas render worker
+assets/golfcoach_content_v1.0.2.json      coaching content (edit this to add drills etc.)
+assets/golfcoach_contentkit_v1.0.2.js     content loader + validator
+assets/golfcoach_app_v1.0.2.js            UI controller
+tests/golfcoach_test_v1.0.2.js            CI checks (node, no deps)
+.github/workflows/golfcoach_ci_pages_v1.0.2.yml  test → deploy to Pages
+assets/golfcoach_v1.0.2.css        styles
+assets/golfcoach_icon_v1.0.2.svg   icon
+docs/USER_GUIDE_v1.0.2.md
+docs/DEVELOPER_GUIDE_v1.0.2.md
 ```
 
 ## Run locally
@@ -49,8 +53,27 @@ python3 -m http.server 8000   # then open http://localhost:8000
 
 ## Deploy
 
-GitHub Pages → *Deploy from a branch* → `main` / `(root)`.
+Recommended: **Settings → Pages → Source: GitHub Actions**. The workflow `golfcoach_ci_pages_v1.0.2.yml` runs the tests on every push and deploys only when they pass.
+
+Alternative with no CI gate: *Deploy from a branch* → `main` / `(root)`.
+
+## Test
+
+```bash
+node tests/golfcoach_test_v1.0.2.js
+```
+
+The script checks that versions agree, that every referenced asset exists, that the content validates, and that every club and swing meets these engine invariants:
+- exact tempo ratio
+- clubhead reaches the ball at impact
+- address hand gap matches the spec
+- no NaN frames
+- arm stretch within limits
+
+## Editing coaching content
+
+Edit `assets/golfcoach_content_v1.0.2.json`, then run the test script. Invalid entries are listed and dropped instead of breaking the app. The field rules are in the Developer Guide.
 
 ## Disclaimer
 
-This is virtual practice and not a replacement for a qualified golf professional. The angles shown are typical teaching ranges, not absolute rules. The pro principles are paraphrased from the books named with them. All progress data stays in your browser's localStorage.
+This is virtual practice and not a replacement for a qualified golf professional. The angles shown are typical teaching ranges, not absolute rules. The pro principles are paraphrased from the books named with them. All progress data stays on your device, in IndexedDB.

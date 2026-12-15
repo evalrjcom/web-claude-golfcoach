@@ -1,9 +1,9 @@
-# Golf Coach v1.0.1 — User Guide
+# Golf Coach v1.0.2 — User Guide
 
 ## 1. The stage
 - **Play / Pause** (Space) runs the animation. **⏮ / ⏭** (← / →) jump between swing positions. **◀ / ▶** (`,` / `.`) step one frame. You can also drag the scrubber.
 - **Speed:** 0.1× is best for studying positions, and 1× shows real swing speed.
-- **Cameras:** Face-on (1), Down-the-line (2), ¾ (3) and Overhead (4). Drag to orbit, scroll or pinch to zoom, and double-click to reset the view.
+- **Cameras:** Face-on (1), Down-the-line (2), ¾ (3) and Overhead (4). Drag to orbit, and zoom with **Ctrl/⌘ + scroll**, a trackpad pinch, or a two-finger pinch on touch screens. A plain scroll wheel scrolls the page. Double-click resets the view. On phones, vertical swipes over the stage scroll the page and sideways drags orbit.
 - **HUD:** shows measurements from the animated golfer: spine forward bend, side tilt, hip and shoulder turn, X-factor (shoulder turn minus hip turn), lead-knee flex, the angle between the lead arm and the shaft, shaft lean, lead-side weight and tempo ratio. On phones, tap the position label to show or hide it.
 - **Overlays** are in *Training setup*: swing plane (P), spine lines, angle labels, club and hand path (T), address ghost (G), head circle and alignment sticks.
 - **Golfer:** you can switch to a left-handed golfer, which mirrors the whole scene.
@@ -32,7 +32,10 @@
 | P10 | Finish | Balanced, facing the target, held for a three-count |
 
 ## 4. Your data
-Plan checkboxes, the practice log, best scores and settings are stored only in this browser (localStorage). **Export backup** downloads a JSON file. **Import backup** restores one: the file is checked and limited to 512 KB, and it replaces your current data after you confirm.
+Plan checkboxes, the practice log, best scores and settings are stored only in this browser, in IndexedDB. Data from v1.0.0 and v1.0.1 moves across automatically the first time you open v1.0.2. **Export backup** downloads a JSON file. **Import backup** restores one: the file is checked and limited to 512 KB, and it replaces your current data after you confirm.
 
-## 5. Safety
+## 5. Screen stays on
+While tempo practice or a drill timer is running, the app asks the browser to keep the screen awake (Screen Wake Lock). The screen sleeps normally again when you stop. Browsers without Wake Lock just ignore this.
+
+## 6. Safety
 This app is practice support, not a substitute for a golf professional. Warm up first, use a swing speed you can control, and stop if anything hurts. When tempo practice is on, keep the volume low and stay aware of the people around you.

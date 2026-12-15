@@ -1,16 +1,20 @@
 /*!
- * golfcoach_app_v1.0.1.js — Golf Coach v1.0.1 application controller
- * UI wiring for the stage (playback, camera, overlays), the seven coaching tabs, local persistence,
- * Web Audio tempo trainer and the challenge games. No dependencies, no network calls, no innerHTML.
+ * golfcoach_app_v1.0.2.js — Golf Coach v1.0.2 application controller
+ * UI wiring for the stage (playback, camera, overlays), the seven coaching tabs, IndexedDB persistence,
+ * Web Audio tempo trainer, Screen Wake Lock and the challenge games. Drawing runs in an OffscreenCanvas worker
+ * when supported (main-thread fallback). Only same-origin requests (content JSON); no innerHTML.
  */
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.0.1';
+  const APP_VERSION = '1.0.2';
   const G = window.GolfEngine;
-  const D = window.GolfData;
+  const K = window.GolfContent;
+  const CONTENT_URL = 'assets/golfcoach_content_v1.0.2.json';
+  const WORKER_URL = 'assets/golfcoach_render_worker_v1.0.2.js';
+  let D = null; // v1.0.2: coaching content is loaded + validated from JSON at boot (was a JS global)
   const statusEl = document.getElementById('status');
-  if (!G || !D) { if (statusEl) statusEl.textContent = 'Engine failed to load'; return; }
+  if (!G || !K) { if (statusEl) statusEl.textContent = 'Engine failed to load'; return; }
 
   // ================================================================ helpers
   const $ = (s, r) => (r || document).querySelector(s);
@@ -63,6 +67,7 @@
     return y >= 1970 && y <= 2100 && dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
   }
   const LOG_MAX = 1000;
+  const QUIZ_ROUND = 10; // questions per quiz round
   // v1.0.1 FIX: single insertion path — keeps the log sorted newest-first and capped (drill saves skipped both)
   function addLog(e) {
     if (!e) return false;
@@ -98,31 +103,140 @@
     if (Array.isArray(p.log)) out.log = p.log.slice(0, LOG_MAX).map(sanitizeLogEntry).filter(Boolean);
     if (p.best && typeof p.best === 'object') {
       out.best.streak = Number.isFinite(+p.best.streak) ? clamp(+p.best.streak | 0, 0, 1e6) : 0;
-      out.best.quiz = Number.isFinite(+p.best.quiz) ? clamp(+p.best.quiz | 0, 0, D.QUIZ.length) : 0;
+      out.best.quiz = Number.isFinite(+p.best.quiz) ? clamp(+p.best.quiz | 0, 0, QUIZ_ROUND) : 0; // v1.0.2: content-independent bound (D may not be loaded yet)
     }
     return out;
   }
+  // v1.0.2: IndexedDB store (larger quota, async, no 5 MB localStorage ceiling). One record ('state') in object
+  // store 'kv'. First run migrates the v1.0.x localStorage record, then removes it. Falls back to localStorage
+  // when IndexedDB is unavailable (some private modes) and to memory if both fail. All reads are re-sanitized.
   const store = (function () {
-    let data = sanitizeStore(null);
-    try {
-      const raw = window.localStorage.getItem(STORE_KEY);
-      if (raw && raw.length < 600000) data = sanitizeStore(JSON.parse(raw));
-    } catch (e) { /* private mode / corrupt data → defaults */ }
-    let t = 0;
-    function flush() { try { window.localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) { /* quota / disabled */ } }
+    const DB_NAME = 'golfcoach', OS = 'kv', KEY = 'state';
+    let data = sanitizeStore(null), db = null, backend = 'memory', t = 0, warned = false, dirty = false;
+    function openDb() {
+      return new Promise((resolve) => {
+        if (!('indexedDB' in window)) { resolve(null); return; }
+        let done = false; const finish = (v) => { if (!done) { done = true; resolve(v); } };
+        const guard = setTimeout(() => finish(null), 4000); // never hang boot on a stuck open (e.g. blocked upgrade)
+        let req;
+        try { req = indexedDB.open(DB_NAME, 1); } catch (e) { clearTimeout(guard); finish(null); return; }
+        req.onupgradeneeded = () => { try { req.result.createObjectStore(OS); } catch (e) { /* exists */ } };
+        req.onsuccess = () => {
+          clearTimeout(guard);
+          const d = req.result;
+          d.onversionchange = () => { d.close(); db = null; backend = 'localstorage'; };
+          if (done) { d.close(); return; } finish(d);
+        };
+        req.onerror = req.onblocked = () => { clearTimeout(guard); finish(null); };
+      });
+    }
+    function idbGet() {
+      return new Promise((resolve) => {
+        try {
+          const r = db.transaction(OS, 'readonly').objectStore(OS).get(KEY);
+          r.onsuccess = () => resolve(r.result); r.onerror = () => resolve(undefined);
+        } catch (e) { resolve(undefined); }
+      });
+    }
+    function lsGet() {
+      try { const raw = window.localStorage.getItem(STORE_KEY); if (raw && raw.length < 600000) return JSON.parse(raw); } catch (e) { /* corrupt/disabled */ }
+      return null;
+    }
+    function warn(err) {
+      if (warned) return; warned = true;
+      toast('Progress could not be saved' + (err && err.name === 'QuotaExceededError' ? ' — storage is full' : ''));
+    }
+    function flush() {
+      clearTimeout(t); t = 0;
+      if (!dirty) return Promise.resolve(true);
+      dirty = false;
+      const snapshot = JSON.parse(JSON.stringify(data)); // detached copy: later edits can't race the write
+      return new Promise((resolve) => {
+        if (db) {
+          try {
+            const tx = db.transaction(OS, 'readwrite');
+            tx.objectStore(OS).put(snapshot, KEY);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = tx.onabort = () => { warn(tx.error); dirty = true; resolve(false); };
+          } catch (e) { warn(e); dirty = true; resolve(false); }
+        } else if (backend === 'localstorage') {
+          try { window.localStorage.setItem(STORE_KEY, JSON.stringify(snapshot)); resolve(true); } catch (e) { warn(e); resolve(false); }
+        } else resolve(false);
+      });
+    }
     return {
       get data() { return data; },
-      replace(d) { data = sanitizeStore(d); flush(); },
-      save() { clearTimeout(t); t = setTimeout(flush, 250); },
+      get backend() { return backend; },
+      async load() {
+        db = await openDb();
+        if (db) {
+          backend = 'indexeddb';
+          const v = await idbGet();
+          if (v && typeof v === 'object') data = sanitizeStore(v);
+          else {
+            const legacy = lsGet(); // migrate v1.0.0/v1.0.1 data once
+            if (legacy) { data = sanitizeStore(legacy); dirty = true; if (await flush()) { try { window.localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ } } }
+          }
+        } else {
+          try { window.localStorage.setItem(STORE_KEY + '.probe', '1'); window.localStorage.removeItem(STORE_KEY + '.probe'); backend = 'localstorage'; } catch (e) { backend = 'memory'; }
+          const legacy = backend === 'localstorage' ? lsGet() : null;
+          if (legacy) data = sanitizeStore(legacy);
+        }
+      },
+      replace(d) { data = sanitizeStore(d); dirty = true; return flush(); },
+      save() { dirty = true; clearTimeout(t); t = setTimeout(flush, 300); },
       flush
     };
   })();
-  window.addEventListener('pagehide', () => store.flush());
+  window.addEventListener('pagehide', () => { store.flush(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) store.flush(); }); // mobile may never fire pagehide
 
+  // ================================================================ screen wake lock (v1.0.2)
+  // Keeps the phone screen on during tempo practice and running drill timers. Reference-counted; the browser
+  // drops the lock when the tab is hidden, so it is re-acquired when the tab becomes visible again.
+  const wake = (function () {
+    let sentinel = null, want = 0, pendingReq = null;
+    async function acquire() {
+      if (!('wakeLock' in navigator) || document.hidden || sentinel || pendingReq) return;
+      try {
+        pendingReq = navigator.wakeLock.request('screen');
+        sentinel = await pendingReq;
+        sentinel.addEventListener('release', () => { sentinel = null; });
+        if (!want) { sentinel.release().catch(() => {}); sentinel = null; } // released while the request was in flight
+      } catch (e) { sentinel = null; } finally { pendingReq = null; }
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && want) acquire(); });
+    return {
+      hold() { want++; acquire(); },
+      release() { want = Math.max(0, want - 1); if (!want && sentinel) { sentinel.release().catch(() => {}); sentinel = null; } },
+      get active() { return !!sentinel; }
+    };
+  })();
+
+  // ================================================================ boot (v1.0.2: async — content JSON + IndexedDB first)
+  async function boot() {
+    statusEl.textContent = 'Loading…';
+    try {
+      const [content] = await Promise.all([
+        K.load(CONTENT_URL, { clubs: Object.keys(G.CLUBS), swings: Object.keys(G.SWINGS) }),
+        store.load()
+      ]);
+      D = content;
+    } catch (e) {
+      statusEl.textContent = 'Load failed';
+      const p = $('#panel'); p.textContent = '';
+      p.append(h('div', { class: 'card' }, h('h2', { text: 'Could not load coaching content' }),
+        h('p', { class: 'small', text: String(e && e.message ? e.message : e) }),
+        h('button', { class: 'btn primary', type: 'button', text: 'Retry', onclick: () => location.reload() })));
+      return;
+    }
+    startApp();
+  }
+
+  function startApp() {
   // ================================================================ stage state
   const engine = G.createEngine();
-  const canvas = $('#stage');
-  const R = G.createRenderer(canvas);
+  let canvas = $('#stage');
   const CAMS = { face: { yaw: 0, pitch: 8 }, dtl: { yaw: 90, pitch: 6 }, three: { yaw: 38, pitch: 14 }, top: { yaw: 0, pitch: 70 } };
   const st0 = store.data.settings;
   const S = {
@@ -133,7 +247,55 @@
     speak: !!st0.speak, reduce: st0.reduce != null ? st0.reduce : reducePref,
     mode: 'normal', seg: -1, ghostPose: null, phaseListeners: new Set()
   };
-  engine.set({ club: st0.club || 'iron7', swing: st0.swing || 'full' });
+  // v1.0.2: every engine change goes through engineSet so the render worker's engine stays in lock-step
+  function engineSet(opts) {
+    engine.set(opts);
+    renderer.config({ club: engine.clubId, swing: engine.swingId, tempo: engine.tempo });
+  }
+
+  // ================================================================ renderers (v1.0.2)
+  // Worker path: the canvas is transferred to an OffscreenCanvas; the page posts ~100-byte frame messages.
+  // Fallback path (no OffscreenCanvas / worker error / ?noworker): the original main-thread renderer.
+  function mainRenderer(cv) {
+    const r = G.createRenderer(cv);
+    return { kind: 'main', draw(st) { r.draw(st.full); }, setSize(w, hh, d) { r.setSize(w, hh, d); }, config() {}, terminate() {} };
+  }
+  function workerRenderer(cv) {
+    if (!('transferControlToOffscreen' in cv) || typeof Worker === 'undefined' || /[?&]noworker\b/.test(location.search)) return null;
+    let w;
+    try { w = new Worker(WORKER_URL); } catch (e) { return null; }
+    let off;
+    try { off = cv.transferControlToOffscreen(); } catch (e) { w.terminate(); return null; }
+    w.postMessage({ type: 'init', canvas: off }, [off]);
+    const api = {
+      kind: 'worker', worker: w,
+      draw(st) { w.postMessage({ type: 'frame', t: st.t, cam: { yaw: st.cam.yaw, pitch: st.cam.pitch, zoom: st.cam.zoom }, lefty: st.lefty, o: st.o, reduceBall: st.reduceBall }); },
+      setSize(ww, hh, d) { w.postMessage({ type: 'size', w: ww, h: hh, dpr: d }); },
+      config(cfg) { w.postMessage({ type: 'config', cfg }); },
+      terminate() { w.terminate(); }
+    };
+    w.onmessage = (e) => { if (e.data && e.data.type === 'error') fallbackToMain(e.data.message); };
+    w.onerror = (e) => { e.preventDefault(); fallbackToMain(e.message); };
+    return api;
+  }
+  let renderer = null;
+  function fallbackToMain(reason) {
+    if (!renderer || renderer.kind !== 'worker') return;
+    renderer.terminate();
+    // a transferred canvas can never get a 2D context again → swap in a fresh element
+    const fresh = canvas.cloneNode(false);
+    canvas.replaceWith(fresh); canvas = fresh;
+    bindCanvas(canvas);
+    renderer = mainRenderer(canvas);
+    pushSize(); kick();
+    if (window.console) console.warn('[GolfCoach] render worker disabled, drawing on main thread:', reason);
+  }
+  function pushSize() {
+    const r = canvas.getBoundingClientRect();
+    renderer.setSize(r.width, r.height, Math.min(2, window.devicePixelRatio || 1));
+  }
+  renderer = workerRenderer(canvas) || mainRenderer(canvas);
+  engineSet({ club: st0.club || 'iron7', swing: st0.swing || 'full' });
 
   function persistSettings() {
     Object.assign(store.data.settings, {
@@ -176,8 +338,11 @@
   function render() {
     const P = engine.poseAt(S.t);
     const m = engine.measure(P);
-    if (S.reduce && P.ball.launched && engine.swingId !== 'putt') P.ball.pos = engine.setup.ball; // no flying ball in reduced motion
-    R.draw({ P, setup: engine.setup, t: S.t, path: engine.path, m, cam: S.cam, lefty: S.lefty, o: S.o, ghostPose: S.ghostPose });
+    const reduceBall = S.reduce;
+    if (reduceBall && P.ball.launched && engine.swingId !== 'putt') P.ball.pos = engine.setup.ball; // no flying ball in reduced motion
+    // v1.0.2: worker renderers only need the small state; the main renderer gets the solved pose too
+    renderer.draw({ t: S.t, cam: S.cam, lefty: S.lefty, o: S.o, reduceBall,
+      full: { P, setup: engine.setup, t: S.t, path: engine.path, m, cam: S.cam, lefty: S.lefty, o: S.o, ghostPose: S.ghostPose } });
     document.body.classList.toggle('quizzing', S.mode === 'quiz'); // hide timeline/scrubber so they can't give the answer away
     document.body.classList.toggle('tempoing', S.mode === 'tempo'); // v1.0.1: show transport as locked during tempo practice
     const seg = engine.segmentAt(S.t);
@@ -287,12 +452,13 @@
   camBtns.forEach((b) => b.addEventListener('click', () => setCam(b.dataset.cam)));
   const pointers = new Map();
   let pinch = null;
-  canvas.addEventListener('pointerdown', (e) => {
-    canvas.setPointerCapture(e.pointerId);
+  function bindCanvas(cv) {
+  cv.addEventListener('pointerdown', (e) => {
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: S.cam.zoom }; }
   });
-  canvas.addEventListener('pointermove', (e) => {
+  cv.addEventListener('pointermove', (e) => {
     const p = pointers.get(e.pointerId); if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
@@ -308,16 +474,25 @@
     }
   });
   const endPtr = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; };
-  canvas.addEventListener('pointerup', endPtr);
-  canvas.addEventListener('pointercancel', endPtr);
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); S.cam.zoom = clamp(S.cam.zoom * Math.exp(-e.deltaY * 0.0012), 0.6, 2.6); kick(); }, { passive: false });
+  cv.addEventListener('pointerup', endPtr);
+  cv.addEventListener('pointercancel', endPtr);
+  // v1.0.2: zoom only with Ctrl/⌘ + wheel (trackpad pinch also arrives as ctrlKey+wheel); a plain wheel scrolls the page
+  cv.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    S.cam.zoom = clamp(S.cam.zoom * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.04 : 0.0012)), 0.6, 2.6); kick();
+  }, { passive: false });
   // v1.0.1: touch users get touch-specific instructions (pinch-zoom of the canvas is handled by pointer events)
-  if (window.matchMedia('(pointer: coarse)').matches) $('#hint').textContent = 'Drag sideways to orbit · pinch to zoom · tap label for angles';
+  $('#hint').textContent = window.matchMedia('(pointer: coarse)').matches
+    ? 'Drag sideways to orbit · pinch to zoom · tap label for angles'
+    : 'Drag to orbit · Ctrl/⌘ + scroll to zoom · double-click to reset';
   // tap the HUD label on phones to show/hide the metric table
   hudPhase.style.pointerEvents = 'auto';
   hudPhase.addEventListener('click', () => document.body.classList.toggle('show-metrics'));
   hudPhase.title = 'Show / hide measurements';
-  canvas.addEventListener('dblclick', () => { S.cam.zoom = 1; setCam(S.camName || 'face'); });
+  cv.addEventListener('dblclick', () => { S.cam.zoom = 1; setCam(S.camName || 'face'); });
+  }
+  bindCanvas(canvas);
 
   // ================================================================ settings wiring
   const clubSel = $('#club'), swingSel = $('#swing'), handSel = $('#hand');
@@ -339,13 +514,13 @@
   }
   function setClubSwing(club, swing, keepTime) {
     if (S.mode === 'tempo' && tempo.running) { // v1.0.1 FIX: restart tempo so period/beat times match the new timeline
-      if (club) engine.set({ club }); if (swing) engine.set({ swing });
+      if (club) engineSet({ club }); if (swing) engineSet({ swing });
       tempo.start(tempo.preset, true); syncSettingsUI(); persistSettings(); clubListeners.forEach((fn) => fn()); return;
     }
     const opts = {};
     if (club) opts.club = club;
     if (swing) opts.swing = swing;
-    engine.set(opts);
+    engineSet(opts);
     S.ghostPose = engine.poseAt(0);
     if (!keepTime) S.t = 0;
     S.t = clamp(S.t, 0, engine.duration);
@@ -449,10 +624,11 @@
         // keepClub: user just picked a club while tempo runs — honour it (ratio still applies)
         const wantClub = keepClub ? engine.clubId : p.ratio === 2 ? 'putter' : (engine.club.kind === 'full' ? engine.clubId : 'iron7');
         const wantSwing = keepClub ? engine.swingId : p.ratio === 2 ? 'putt' : (engine.club.kind === 'full' ? engine.swingId : 'full');
-        engine.set({ club: wantClub, swing: wantSwing, tempo: { back: p.back / 30, down: p.down / 30 } });
+        engineSet({ club: wantClub, swing: wantSwing, tempo: { back: p.back / 30, down: p.down / 30 } });
         S.ghostPose = engine.poseAt(0); buildTimeline(); syncSettingsUI();
         period = engine.duration + gap;
         start = now() + 0.15; nextCycle = 0;
+        if (!running) wake.hold(); // v1.0.2: keep the screen on while practising to the beat (restart doesn't double-hold)
         running = true; S.mode = 'tempo'; setPlaying(false);
         clearInterval(timer); timer = setInterval(schedule, 25);
         beatEl.hidden = false; kick();
@@ -460,8 +636,9 @@
       stop() {
         if (!running) return;
         running = false; clearInterval(timer); timer = 0;
+        wake.release();
         if (ac) ac.suspend().catch(() => {});
-        engine.set({ tempo: null }); S.ghostPose = engine.poseAt(0); buildTimeline();
+        engineSet({ tempo: null }); S.ghostPose = engine.poseAt(0); buildTimeline();
         S.mode = 'normal'; S.t = 0; beatEl.hidden = true; kick();
         tempoListeners.forEach((fn) => fn());
       }
@@ -562,7 +739,8 @@
       const ballIn = mToIn(engine.setup.ball.x);
       tbody.textContent = '';
       [
-        row('Club length / lie', c.lenIn + ' in (' + Math.round(c.len * 100) + ' cm) · ' + c.lie + '° lie', null),
+        row('Club length / lie', c.lenIn + ' in (' + Math.round(c.len * 100) + ' cm) · ' + c.lie + '° lie',
+          'shaft ' + Math.round(90 - Math.abs(Math.atan2(engine.setup.dirA.z, -engine.setup.dirA.y) * 180 / Math.PI)) + '° at address'),
         row('Stance width', sp.stance, Math.round(mToIn(c.stance)) + ' in ankles'),
         row('Ball position', sp.ball, Math.abs(ballIn) < 0.3 ? 'centre' : Math.abs(ballIn).toFixed(1) + ' in ' + (ballIn > 0 ? 'fwd' : 'back')),
         row('Weight (lead / trail)', sp.weight, Math.round(m0.leadWeight) + ' / ' + Math.round(100 - m0.leadWeight)),
@@ -571,7 +749,8 @@
         row('Knee flex', sp.knee, fmtDeg(m0.leadKnee)),
         row('Shaft lean at address', sp.leanA, m0.shaftLean == null ? '—' : fmtDeg(m0.shaftLean)),
         row('Shaft lean at impact', sp.leanI, mi.shaftLean == null ? '—' : fmtDeg(mi.shaftLean)),
-        row('Hands from thighs', sp.hands, null), // schematic body: not measured
+        // v1.0.2: measured butt-of-grip → thigh gap (the model is solved to this spec; 1 fist ≈ 4 in)
+        row('Hands from thighs', sp.hands, (mToIn(m0.handGap)).toFixed(1) + ' in ≈ ' + (mToIn(m0.handGap) / 4).toFixed(1) + ' fists'),
         row('Strike', sp.strike, null)
       ].forEach((r) => tbody.append(r));
       thought.textContent = ''; thought.append(h('b', { text: 'Swing thought — ' + c.name }), sp.thought || '');
@@ -651,14 +830,16 @@
       const fmt = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
       const tbtn = h('button', { class: 'btn', type: 'button', text: 'Start timer' });
       tbtn.addEventListener('click', () => {
-        if (tid) { clearInterval(tid); tid = 0; tbtn.textContent = 'Resume timer'; return; }
+        if (tid) { clearInterval(tid); tid = 0; wake.release(); tbtn.textContent = 'Resume timer'; return; }
+        wake.hold(); // v1.0.2: screen stays on while the drill timer runs
         const t0 = Date.now() - secs * 1000;
         tid = setInterval(() => { secs = Math.floor((Date.now() - t0) / 1000); timeEl.textContent = fmt(secs); }, 250);
         tbtn.textContent = 'Pause timer';
       });
-      cleanups.push(() => clearInterval(tid));
+      const stopTimer = () => { if (tid) { clearInterval(tid); tid = 0; wake.release(); } };
+      cleanups.push(stopTimer);
       host.append(h('div', { class: 'card' },
-        h('button', { class: 'btn small ghost', type: 'button', onclick: () => { clearInterval(tid); host.textContent = ''; listWrap.hidden = false; }, text: '← All drills' }),
+        h('button', { class: 'btn small ghost', type: 'button', onclick: () => { stopTimer(); host.textContent = ''; listWrap.hidden = false; }, text: '← All drills' }),
         h('div', { class: 'eyebrow', style: 'margin-top:8px', text: d.cat + ' drill' }), h('h2', null, d.name, ' ', lvl(d.level)),
         h('p', null, h('b', { text: 'Goal: ' }), d.goal), h('p', { class: 'small' }, h('b', { text: 'Setup: ' }), d.setup),
         h('ol', { class: 'steps' }, d.steps.map((s) => h('li', { text: s }))),
@@ -824,7 +1005,7 @@
     function medal(n) { return n >= 20 ? '🥇 Gold' : n >= 10 ? '🥈 Silver' : n >= 5 ? '🥉 Bronze' : '—'; }
     function renderStats() {
       stats.textContent = '';
-      [[score, 'Score'], [streak, 'Streak'], [mode === 'phase' ? best.streak : best.quiz + '/10', 'Best'], [medal(best.streak), 'Medal']]
+      [[score, 'Score'], [streak, 'Streak'], [mode === 'phase' ? best.streak : best.quiz + '/' + QUIZ_ROUND, 'Best'], [medal(best.streak), 'Medal']]
         .forEach(([v, l]) => stats.append(h('div', { class: 'stat' }, h('b', { text: String(v) }), h('span', { text: l }))));
     }
     const area = h('div');
@@ -887,7 +1068,7 @@
     }
     function startQuiz() {
       S.mode = 'normal';
-      quiz = { qs: shuffle(D.QUIZ.slice()).slice(0, 10), i: 0, right: 0 };
+      quiz = { qs: shuffle(D.QUIZ.slice()).slice(0, QUIZ_ROUND), i: 0, right: 0 };
       score = 0; streak = 0; askQuiz();
     }
     function askQuiz() {
@@ -923,8 +1104,9 @@
   }
 
   // ================================================================ boot
-  const ro = new ResizeObserver(() => { R.invalidateSize(); kick(); }); // v1.0.1 PERF: renderer re-measures only on resize
+  const ro = new ResizeObserver(() => { pushSize(); kick(); }); // v1.0.2: page measures, renderer (worker or main) just receives the size
   ro.observe($('.stage-wrap'));
+  pushSize();
   S.ghostPose = engine.poseAt(0);
   if (window.matchMedia('(max-width: 640px)').matches) $('#settings').open = false; // phones: coach panel closer to the stage
   buildTimeline();
@@ -937,6 +1119,10 @@
   if (!S.reduce && startTab !== 'setup' && startTab !== 'challenge') setPlaying(true); else kick();
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('golfcoach_sw_v1.0.1.js').catch(() => { /* offline cache is optional */ });
+    navigator.serviceWorker.register('golfcoach_sw_v1.0.2.js').catch(() => { /* offline cache is optional */ });
   }
+  window.GolfCoachDebug = Object.freeze({ get renderer() { return renderer.kind; }, get storage() { return store.backend; }, get wakeLock() { return wake.active; } });
+  } // end startApp
+
+  boot();
 })();
