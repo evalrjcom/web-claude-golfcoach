@@ -1,0 +1,126 @@
+<!doctype html>
+<!-- Golf Coach v1.0.0 — index.html (entry point; loads golfcoach_*_v1.0.0 assets) -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'; manifest-src 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Golf Coach — an animated beginner golf instructor: 3D swing positions P1–P10, setup specs, pro drills, tempo trainer and practice plan.">
+  <meta name="theme-color" content="#0d1118">
+  <meta name="color-scheme" content="dark">
+  <title>Golf Coach v1.0.0 — Beginner swing studio</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/golfcoach_icon_v1.0.0.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/golfcoach_icon_v1.0.0.svg">
+  <link rel="stylesheet" href="assets/golfcoach_v1.0.0.css">
+</head>
+<body>
+  <a class="skip" href="#panel">Skip to coaching panel</a>
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true"><span>GOLF</span><span class="slash">/</span><span>COACH</span></div>
+      <div class="tag">
+        <strong>Beginner swing studio.</strong>
+        <span>Learn the positions, set up like a pro, groove your tempo.</span>
+      </div>
+    </div>
+    <div class="status">
+      <span class="ver">v1.0.0</span>
+      <span id="status" class="pill" role="status">Loading engine…</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-learn" aria-controls="panel" aria-selected="true" data-tab="learn"><b>01</b> Learn</button>
+    <button role="tab" id="tab-setup" aria-controls="panel" aria-selected="false" data-tab="setup"><b>02</b> Setup</button>
+    <button role="tab" id="tab-drills" aria-controls="panel" aria-selected="false" data-tab="drills"><b>03</b> Drills</button>
+    <button role="tab" id="tab-tempo" aria-controls="panel" aria-selected="false" data-tab="tempo"><b>04</b> Tempo</button>
+    <button role="tab" id="tab-faults" aria-controls="panel" aria-selected="false" data-tab="faults"><b>05</b> Faults</button>
+    <button role="tab" id="tab-plan" aria-controls="panel" aria-selected="false" data-tab="plan"><b>06</b> Plan</button>
+    <button role="tab" id="tab-challenge" aria-controls="panel" aria-selected="false" data-tab="challenge"><b>07</b> Challenge</button>
+  </nav>
+
+  <main class="layout">
+    <section class="stage-col" aria-label="Animated swing studio">
+      <div class="stage-wrap">
+        <canvas id="stage" aria-label="3D golfer animation. Drag to orbit the camera." role="img"></canvas>
+        <div class="hud" id="hud" aria-live="polite">
+          <div class="hud-phase" id="hudPhase">P1 · Address</div>
+          <dl class="hud-metrics" id="hudMetrics"></dl>
+        </div>
+        <div class="cams" role="group" aria-label="Camera">
+          <button data-cam="face" aria-pressed="true" title="Face-on (1)">Face-on</button>
+          <button data-cam="dtl" aria-pressed="false" title="Down-the-line (2)">Down line</button>
+          <button data-cam="three" aria-pressed="false" title="Three-quarter (3)">¾ view</button>
+          <button data-cam="top" aria-pressed="false" title="Overhead (4)">Overhead</button>
+        </div>
+        <div class="hint" id="hint">Drag to orbit · scroll or pinch to zoom</div>
+        <div class="tempo-beat" id="tempoBeat" hidden><i></i><i></i><i></i></div>
+      </div>
+
+      <div class="timeline" id="timeline" aria-label="Swing positions"></div>
+      <input type="range" id="scrub" class="scrub" min="0" max="1000" value="0" step="1" aria-label="Scrub through the swing">
+
+      <div class="controls" role="toolbar" aria-label="Playback">
+        <button id="btnPrev" title="Previous position (←)" aria-label="Previous position">⏮</button>
+        <button id="btnBack" title="Step back one frame (,)" aria-label="Step back one frame">◀︎</button>
+        <button id="btnPlay" class="primary" title="Play / pause (Space)" aria-label="Play">▶ Play</button>
+        <button id="btnFwd" title="Step forward one frame (.)" aria-label="Step forward one frame">▶︎</button>
+        <button id="btnNext" title="Next position (→)" aria-label="Next position">⏭</button>
+        <button id="btnLoop" aria-pressed="true" title="Loop (L)">Loop</button>
+        <label class="sel">Speed
+          <select id="speed" aria-label="Playback speed">
+            <option value="0.1">0.1×</option><option value="0.25">0.25×</option>
+            <option value="0.5" selected>0.5×</option><option value="1">1× real</option>
+          </select>
+        </label>
+      </div>
+
+      <details class="settings" id="settings" open>
+        <summary>Training setup</summary>
+        <div class="grid">
+          <label>Club
+            <select id="club">
+              <option value="driver">Driver</option><option value="wood3">3-Wood</option><option value="hybrid">Hybrid</option>
+              <option value="iron7" selected>7-Iron</option><option value="wedge">Pitching Wedge</option>
+              <option value="chip">Chip</option><option value="putter">Putter</option>
+            </select>
+          </label>
+          <label>Swing
+            <select id="swing">
+              <option value="full">Full swing</option><option value="three_quarter">¾ swing</option>
+              <option value="half">Half swing (9-to-3)</option>
+            </select>
+          </label>
+          <label>Golfer
+            <select id="hand"><option value="r">Right-handed</option><option value="l">Left-handed</option></select>
+          </label>
+        </div>
+        <div class="toggles" role="group" aria-label="Overlays">
+          <label><input type="checkbox" id="oPlane"> Swing plane <kbd>P</kbd></label>
+          <label><input type="checkbox" id="oSpine" checked> Spine / shoulder / hip lines</label>
+          <label><input type="checkbox" id="oAngles"> Angle labels</label>
+          <label><input type="checkbox" id="oTrail" checked> Club &amp; hand path <kbd>T</kbd></label>
+          <label><input type="checkbox" id="oGhost"> Address ghost <kbd>G</kbd></label>
+          <label><input type="checkbox" id="oHead"> Head circle</label>
+          <label><input type="checkbox" id="oGuides" checked> Alignment sticks</label>
+          <label><input type="checkbox" id="oSpeak"> Spoken coach</label>
+          <label><input type="checkbox" id="oReduce"> Reduced motion</label>
+        </div>
+      </details>
+    </section>
+
+    <section class="panel-col" id="panel" role="tabpanel" aria-labelledby="tab-learn" tabindex="-1"></section>
+  </main>
+
+  <footer class="foot">
+    <p>Virtual practice for beginners — not a substitute for lessons with a qualified golf professional. Angles and ranges are typical teaching references; your best setup depends on your body and equipment. Warm up and stop if anything hurts.</p>
+    <p>Your progress, practice log and scores are stored only on this device. Pro principles are paraphrased from the published books named with them. <a href="https://github.com/evalrjcom/web-claude-golfcoach" rel="noopener noreferrer">Source on GitHub</a> · Golf Coach v1.0.0</p>
+  </footer>
+
+  <script src="assets/golfcoach_engine_v1.0.0.js"></script>
+  <script src="assets/golfcoach_data_v1.0.0.js"></script>
+  <script src="assets/golfcoach_app_v1.0.0.js"></script>
+</body>
+</html>

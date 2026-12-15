@@ -1,0 +1,11 @@
+{
+  "name": "Golf Coach v1.0.0 — Beginner swing studio",
+  "short_name": "Golf Coach",
+  "description": "Animated beginner golf instructor: P1–P10 swing positions, setup specs, drills, tempo trainer and practice plan.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1118",
+  "theme_color": "#0d1118",
+  "icons": [{ "src": "assets/golfcoach_icon_v1.0.0.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
