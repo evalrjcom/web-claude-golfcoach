@@ -1,5 +1,5 @@
 /*!
- * golfcoach_engine_v1.0.2.js — Golf Coach v1.0.2 swing engine
+ * golfcoach_engine_v1.0.3.js — Golf Coach v1.0.3 swing engine
  * 3D forward/inverse-kinematics golfer, P1–P10 keyframe timeline, club setups,
  * and a dependency-free Canvas2D renderer with orbit camera and coaching overlays.
  *
@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   const D2R = Math.PI / 180;
   const R2D = 180 / Math.PI;
   const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -92,9 +92,9 @@
     { straight: true, id: 'P3', name: 'Lead arm parallel', h: [-0.570, 1.175, 0.151], c: [0.05, 0.95, -0.30], f: [0.4, -0.2, 0.9], pt: 30, px: -0.02, py: 0.925, pz: -0.085, tt: 72, bend: 37, side: 9, heel: 0, look: 0, dt: 0.30, hw: 0.5 },
     { straight: true, id: 'P4', name: 'Top of backswing', h: [-0.38, 1.62, 0.05], c: [0.95, 0.12, -0.10], f: [0.2, -0.8, 0.5], pt: 45, px: -0.02, py: 0.92, pz: -0.08, tt: 90, bend: 36, side: 10, heel: 0, look: 0, stop: true, dt: 0.12, hw: 0.4, top: true },
     { straight: true, id: 'P5', name: 'Downswing — lead arm parallel', h: [-0.507, 1.124, 0.188], c: [0.12, 0.96, -0.26], f: [0.4, -0.2, 0.9], pt: 14, px: 0.05, py: 0.92, pz: -0.09, tt: 55, bend: 37, side: 14, heel: 0.03, look: 0, dt: 0.08, hw: 0.5 },
-    { straight: true, id: 'P6', name: 'Delivery — shaft parallel', h: [-0.201, 0.815, 0.335], c: [-0.96, 0.05, 0.27], f: [0, 0.2, 1], pt: -20, px: 0.08, py: 0.915, pz: -0.09, tt: 22, bend: 37, side: 18, heel: 0.08, look: 0, dt: 0.06667, hw: 0.8 }, // v1.0.1 FIX: 0.12+0.08+0.06667 = 0.2667 s → exact 3:1
-    { id: 'P7', name: 'Impact', h: null, c: null, f: [1, 0, 0], pt: -38, px: 0.10, py: 0.925, pz: -0.09, tt: -12, bend: 36, side: 20, heel: 0.15, look: 0, dt: 0.08, hw: 1, impact: true },
-    { straight: true, id: 'P8', name: 'Release — shaft parallel', h: [0.272, 0.964, 0.275], c: [0.96, 0.10, 0.25], f: [0, 0.2, 1], pt: -55, px: 0.12, py: 0.935, pz: -0.08, tt: -50, bend: 32, side: 19, heel: 0.35, look: 0.35, dt: 0.12, hw: 0.5 },
+    { straight: true, id: 'P6', name: 'Delivery — shaft parallel', h: [-0.201, 0.815, 0.335], c: [-0.96, 0.05, 0.27], f: [0, 0.2, 1], pt: -20, px: 0.10, py: 0.915, /* v1.0.3: more lead-side pressure into impact */ pz: -0.09, tt: 22, bend: 37, side: 18, heel: 0.08, look: 0, dt: 0.06667, hw: 0.8 }, // v1.0.1 FIX: 0.12+0.08+0.06667 = 0.2667 s → exact 3:1
+    { id: 'P7', name: 'Impact', h: null, c: null, f: [1, 0, 0], pt: -38, px: 0.13, py: 0.925, /* v1.0.3 */ pz: -0.09, tt: -12, bend: 36, side: 20, heel: 0.15, look: 0, dt: 0.08, hw: 1, impact: true },
+    { straight: true, id: 'P8', name: 'Release — shaft parallel', h: [0.272, 0.964, 0.275], c: [0.96, 0.10, 0.25], f: [0, 0.2, 1], pt: -55, px: 0.15, py: 0.935, /* v1.0.3: keeps lead pressure rising after impact */ pz: -0.08, tt: -50, bend: 32, side: 19, heel: 0.35, look: 0.35, dt: 0.12, hw: 0.5 },
     { id: 'P9', name: 'Trail arm parallel', h: [0.44, 1.20, 0.16], c: [-0.10, 0.95, -0.30], f: [-0.4, -0.2, 0.9], pt: -70, px: 0.14, py: 0.945, pz: -0.07, tt: -86, bend: 24, side: 13, heel: 0.7, look: 0.8, dt: 0.50, hw: 0.5 },
     { id: 'P10', name: 'Finish', h: [0.17, 1.56, -0.12], c: [-0.80, -0.45, -0.30], f: [0, -0.8, 0.5], pt: -88, px: 0.16, py: 0.955, pz: -0.05, tt: -108, bend: 8, side: 2, heel: 1, look: 1, stop: true, dt: 0, hw: 0.3 }
   ];
@@ -114,6 +114,15 @@
     { id: 'U3', name: 'Putter impact', rock: 0, pt: 0, px: 0, py: 0.925, pz: -0.10, tt: 0, bend: 45, side: 2, heel: 0, look: 0, dt: 0.42, f: [1, 0, 0], impact: true },
     { id: 'U4', name: 'Through-stroke', rock: 13, pt: 0, px: 0, py: 0.925, pz: -0.10, tt: -13, bend: 45, side: 2, heel: 0, look: 0.2, stop: true, dt: 0, f: [1, 0, 0] }
   ];
+
+  // v1.0.3: body parts to highlight while a segment plays (keyed by the segment's start key)
+  const FOCUS = Object.freeze({
+    P1: ['spine', 'knees'], P2: ['shoulders', 'arms'], P3: ['wrists', 'shoulders'], P4: ['shoulders', 'hips'],
+    P5: ['hips', 'pressure'], P6: ['hands', 'hips'], P7: ['hands', 'pressure'], P8: ['arms'], P9: ['shoulders', 'pressure'],
+    P10: ['pressure', 'spine'], C1: ['hands', 'pressure'], C2: ['shoulders', 'wrists'], C3: ['hands'], C4: ['hands'],
+    U1: ['spine'], U2: ['shoulders', 'wrists'], U3: ['shoulders'], U4: ['shoulders']
+  });
+  const FX_LOOKAHEAD = 0.07; // s of animation time used to derive motion arrows (velocity proxy)
 
   const SWINGS = Object.freeze({
     full: { id: 'full', name: 'Full swing' },
@@ -462,6 +471,8 @@
       st.setup = setup;
       st.tl = buildTimeline(keys, leadIn, hold);
       setup.comX0 = comX(solvePose(sampleChannels(st.tl, 0), setup));
+      // v1.0.3: lead-side weight at each key — the weight arrow shows the segment's intent, not frame noise
+      st.keyLead = st.tl.t.map((tk) => measure(solvePose(sampleChannels(st.tl, tk), setup), setup).leadWeight);
       // precompute clubhead & hand paths for trail overlay (O(1) per frame afterwards)
       const N = Math.ceil(st.tl.total * PATH_HZ) + 1;
       const head = new Float32Array(N * 3), hands = new Float32Array(N * 3);
@@ -539,6 +550,31 @@
         return P;
       },
       measure(P) { return measure(P, st.setup); },
+      ballAt(time) { return ballAt(Number.isFinite(time) ? time : 0); },
+      /**
+       * v1.0.3: everything the teaching layer needs for one frame. Pose + metrics now, the same a moment ahead
+       * (motion arrows are drawn from the difference, so holds/pauses show no arrows), the segment's focus parts,
+       * impact age and a sampled ball tracer. ~2 pose solves per frame.
+       */
+      fx(time) {
+        if (!Number.isFinite(time)) time = 0;
+        const tl = st.tl;
+        time = clamp(time, 0, tl.total);
+        const seg = api.segmentAt(time), key = tl.keys[seg];
+        const P = api.poseAt(time), m = measure(P, st.setup);
+        const tn = Math.min(tl.total, time + FX_LOOKAHEAD);
+        const Pn = tn > time + 1e-4 ? api.poseAt(tn) : P;
+        const mn = Pn === P ? m : measure(Pn, st.setup);
+        const ti = tl.t[tl.impIdx];
+        const tracer = [];
+        if (time > ti) {
+          const n = 28;
+          for (let i = 0; i <= n; i++) tracer.push(ballAt(ti + (time - ti) * (i / n)).pos);
+        }
+        const segDW = seg + 1 < st.keyLead.length ? st.keyLead[seg + 1] - st.keyLead[seg] : 0;
+        return { P, m, Pn, mn, seg, segDW, keyId: key.id, focus: FOCUS[key.id] || [], impactAge: time - ti, tracer,
+          slowZone: seg >= tl.topIdx && seg <= tl.impIdx }; // downswing → just past impact: the guided player slows here
+      },
       tempoRatio() {
         const tl = st.tl;
         const b = tl.t[tl.topIdx] - tl.t[0], d = tl.t[tl.impIdx] - tl.t[tl.topIdx];
@@ -786,26 +822,214 @@
       const pp = proj(P.leadHip); if (pp) tag(pp.x + 10, pp.y - 2, 'Hips ' + m.hipTurn.toFixed(0) + '°', '#93c5fd');
     }
 
+    // ======================= v1.0.3 teaching layer =======================
+    const GOLD = '255,204,77';
+    function arrowHead(a, b, color, size) { // screen-space arrowhead at b pointing a→b
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - size * Math.cos(ang - 0.45), b.y - size * Math.sin(ang - 0.45));
+      ctx.lineTo(b.x - size * Math.cos(ang + 0.45), b.y - size * Math.sin(ang + 0.45));
+      ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+    }
+    function polyArrow(pts3, color, width, label) {
+      const pp = pts3.map(proj).filter(Boolean);
+      if (pp.length < 2) return;
+      ctx.save();
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      // dark under-stroke keeps the arrow readable on any background
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = width + 3;
+      ctx.beginPath(); pp.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+      ctx.strokeStyle = color; ctx.lineWidth = width;
+      ctx.beginPath(); pp.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+      arrowHead(pp[pp.length - 2], pp[pp.length - 1], color, 9 + width);
+      ctx.restore();
+      if (label) { const e = pp[pp.length - 1]; tag(e.x + 8, e.y - 8, label, color); }
+    }
+    // arc around c, radius r, from angle a0 to a1 in the plane spanned by e1 (angle 0) and e2 (angle 90°).
+    // Default plane is horizontal (x̂, ẑ); the shoulder ring passes the spine-perpendicular plane so it reads as a
+    // tilted ellipse face-on instead of a flat line (shoulders turn around the bent spine, not around vertical).
+    function ringArrow(c, r, a0, a1, color, label, e1, e2) {
+      const u = e1 || V(1, 0, 0), w = e2 || V(0, 0, 1);
+      const pts = [], n = 14;
+      for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * (i / n); pts.push(add(c, add(scl(u, Math.cos(a) * r), scl(w, Math.sin(a) * r)))); }
+      polyArrow(pts, color, 3, label);
+    }
+    function glowSeg(a, b, rad, pulse) {
+      const pa = proj(a), pb = proj(b); if (!pa || !pb) return;
+      ctx.save(); ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(' + GOLD + ',' + (0.28 + 0.22 * pulse).toFixed(3) + ')';
+      ctx.lineWidth = rad * 2 * (pa.s + pb.s) / 2 + 9;
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke(); ctx.restore();
+    }
+    function glowDot(c, rad, pulse) {
+      const p = proj(c); if (!p) return;
+      ctx.save(); ctx.fillStyle = 'rgba(' + GOLD + ',' + (0.30 + 0.25 * pulse).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(p.x, p.y, rad * p.s + 7, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+    // golden halo on the body parts this segment is about (drawn over the body, translucent)
+    function drawFocus(P, focus, t, reduce) {
+      const pulse = reduce ? 0.5 : 0.5 + 0.5 * Math.sin(t * 7);
+      for (const f of focus) {
+        if (f === 'spine') glowSeg(P.pelvis, P.neckTop, 0.05, pulse);
+        else if (f === 'knees') { glowDot(P.leadKnee, 0.06, pulse); glowDot(P.trailKnee, 0.06, pulse); }
+        else if (f === 'shoulders') glowSeg(P.leadShoulder, P.trailShoulder, 0.06, pulse);
+        else if (f === 'hips') glowSeg(P.leadThighTop || P.leadHip, P.trailThighTop || P.trailHip, 0.08, pulse);
+        else if (f === 'arms') { glowSeg(P.leadArm.sh, P.leadArm.elbow, 0.045, pulse); glowSeg(P.leadArm.elbow, P.hand, 0.04, pulse); }
+        else if (f === 'wrists' || f === 'hands') glowDot(P.hand, 0.05, pulse);
+      }
+    }
+    // motion arrows derived from now → look-ahead pose. Thresholds keep still moments arrow-free.
+    function drawMotion(fx) {
+      const { P, Pn, m, mn } = fx;
+      // hands path
+      const dh = sub(Pn.hand, P.hand);
+      if (vlen(dh) > 0.035) {
+        const a = add(P.hand, scl(norm(dh), 0.08));
+        polyArrow([a, add(a, scl(dh, 2.2))], 'rgb(110,231,183)', 3, 'Hands');
+      }
+      // hip and shoulder turn rings — direction follows the measured turn rate (+ = turning away from target)
+      const ring = (center, r, d, label, color, e1, e2) => {
+        if (Math.abs(d) < 1.6) return;
+        const s = d > 0 ? 1 : -1;                      // front of body moves toward −x when turning back
+        const mid = Math.PI / 2, span = 0.75;
+        ringArrow(center, r, mid - s * span, mid + s * span, color, label, e1, e2);
+      };
+      ring(V(P.pelvis.x, P.pelvis.y + 0.03, P.pelvis.z), 0.27, mn.hipTurn - m.hipTurn, 'Hips turn', 'rgb(147,197,253)');
+      const sAx = P.spineAxis, e1 = norm(sub(V(1, 0, 0), scl(sAx, sAx.x))), e2 = cross(e1, sAx); // spine-perpendicular basis (e2 = chest-forward)
+      ring(add(P.shoulderC, scl(sAx, -0.06)), 0.31, mn.shoulderTurn - m.shoulderTurn, 'Shoulders turn', 'rgb(110,231,183)', e1, e2);
+      // pressure shift along the ground between the feet
+      const dw = mn.leadWeight - m.leadWeight;
+      // v1.0.3: only when the frame trend agrees with the segment's overall shift (filters Hermite wobble)
+      if (Math.abs(dw) > 1.5 && Math.abs(fx.segDW) > 4 && Math.sign(dw) === Math.sign(fx.segDW)) {
+        const s = dw > 0 ? 1 : -1, cx = (P.leadAnkle.x + P.trailAnkle.x) / 2, z = -0.16;
+        polyArrow([V(cx - s * 0.16, 0.01, z), V(cx + s * 0.22, 0.01, z)], 'rgb(' + GOLD + ')', 4, 'Weight');
+      }
+    }
+    // foot-pressure heat pads: area ∝ share of weight, colour cool→hot
+    function drawPressure(P, m) {
+      const feet = [
+        { c: lerpV(P.leadHeel, P.leadToe, 0.5), w: clamp(m.leadWeight, 0, 100) },
+        { c: lerpV(P.trailHeel, P.trailToe, 0.6), w: clamp(100 - m.leadWeight, 0, 100) }
+      ];
+      for (const f of feet) {
+        const r = 0.05 + 0.11 * Math.sqrt(f.w / 100);
+        const u = f.w / 100;
+        const col = 'rgba(' + Math.round(80 + 175 * u) + ',' + Math.round(170 - 60 * u) + ',' + Math.round(255 - 200 * u) + ',0.55)';
+        const pts = [];
+        for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; pts.push(proj(V(f.c.x + Math.cos(a) * r * 0.75, 0.005, f.c.z + Math.sin(a) * r))); }
+        if (pts.every(Boolean)) {
+          ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath();
+          ctx.fillStyle = col; ctx.fill();
+        }
+      }
+      return feet;
+    }
+    function pressureLabels(feet) {
+      for (const f of feet) { const p = proj(V(f.c.x, 0, f.c.z - 0.2)); if (p) tag(p.x - 18, p.y + 22, Math.round(f.w) + '%', '#ffd27a'); }
+    }
+    // club motion blur: faint shafts at recent path samples (only while the club is actually moving)
+    function drawBlur(path, t, fx) {
+      if (!path || vlen(sub(fx.Pn.hosel, fx.P.hosel)) < 0.06) return;
+      ctx.save(); ctx.lineCap = 'round';
+      for (let k = 1; k <= 5; k++) {
+        const i = Math.floor((t - k * 0.012) * path.hz);
+        if (i < 0 || i >= path.n) continue;
+        const a = proj(V(path.hands[i * 3], path.hands[i * 3 + 1], path.hands[i * 3 + 2]));
+        const b = proj(V(path.head[i * 3], path.head[i * 3 + 1], path.head[i * 3 + 2]));
+        if (!a || !b) continue;
+        ctx.strokeStyle = 'rgba(220,228,240,' + (0.22 - k * 0.035).toFixed(3) + ')'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // impact: expanding ring + (iron/wedge full swings) a short divot spray just past the ball
+    function drawImpact(setup, age, divot) {
+      if (age < 0 || age > 0.35) return;
+      const b = setup.ball, u = age / 0.35;
+      const pts = [];
+      for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; pts.push(proj(V(b.x + Math.cos(a) * (0.03 + 0.25 * u), 0.01, b.z + Math.sin(a) * (0.03 + 0.25 * u)))); }
+      if (pts.every(Boolean)) {
+        ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,' + (0.85 * (1 - u)).toFixed(3) + ')'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); ctx.stroke(); ctx.restore();
+      }
+      if (divot) {
+        ctx.save(); ctx.fillStyle = 'rgba(120,86,50,' + (0.9 * (1 - u)).toFixed(3) + ')';
+        for (let i = 0; i < 12; i++) { // deterministic spray: same pattern every rep
+          const sx = 0.6 + ((i * 37) % 11) / 11, sz = (((i * 53) % 13) / 13 - 0.5) * 0.35, sy = 1.2 + ((i * 29) % 7) / 7;
+          const p = proj(V(b.x + 0.04 + sx * age * 1.6, Math.max(0, sy * age - 4.9 * age * age), b.z + sz * age));
+          if (p) { ctx.beginPath(); ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2); ctx.fill(); }
+        }
+        ctx.restore();
+      }
+    }
+    function drawTracer(pts) {
+      if (!pts || pts.length < 2) return;
+      const pp = pts.map(proj).filter(Boolean);
+      if (pp.length < 2) return;
+      ctx.save(); ctx.lineCap = 'round';
+      for (let i = 1; i < pp.length; i++) {
+        ctx.strokeStyle = 'rgba(' + GOLD + ',' + (0.15 + 0.75 * (i / pp.length)).toFixed(3) + ')'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(pp[i - 1].x, pp[i - 1].y); ctx.lineTo(pp[i].x, pp[i].y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // top-down rotation dial (screen inset, bottom-left): target line, hip line, shoulder line
+    function drawDial(m, P) {
+      const R = Math.max(30, Math.min(46, Math.min(W, H) * 0.085)), cx = 12 + R, cy = H - 14 - R;
+      ctx.save();
+      ctx.fillStyle = 'rgba(10,13,19,0.78)'; ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const sx = lefty ? -1 : 1;
+      // target direction arrow (dashed)
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath(); ctx.moveTo(cx - sx * R * 0.85, cy); ctx.lineTo(cx + sx * R * 0.85, cy); ctx.stroke(); ctx.setLineDash([]);
+      arrowHead({ x: cx, y: cy }, { x: cx + sx * R * 0.92, y: cy }, 'rgba(255,255,255,0.6)', 6);
+      const line = (a, b, color, w) => {
+        const dx = (a.x - b.x) * sx, dz = a.z - b.z, L = Math.hypot(dx, dz) || 1;
+        const ux = dx / L, uz = dz / L; // screen y grows toward the ball (+z)
+        ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(cx - ux * R * 0.78, cy - uz * R * 0.78); ctx.lineTo(cx + ux * R * 0.78, cy + uz * R * 0.78); ctx.stroke();
+      };
+      line(P.leadHip, P.trailHip, 'rgb(147,197,253)', 4);
+      line(P.leadShoulder, P.trailShoulder, 'rgb(110,231,183)', 3);
+      ctx.font = '700 11px system-ui, -apple-system, Segoe UI, Roboto, sans-serif'; ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgb(147,197,253)'; ctx.fillText('Hips ' + Math.round(m.hipTurn) + '°', cx + R + 8, cy - 4);
+      ctx.fillStyle = 'rgb(110,231,183)'; ctx.fillText('Shoulders ' + Math.round(m.shoulderTurn) + '°', cx + R + 8, cy + 11);
+      ctx.fillStyle = 'rgba(232,237,245,0.6)'; ctx.fillText('Top view', cx - R + 2, cy - R - 4);
+      ctx.restore();
+    }
+
     function draw(state) {
       resize();
       lefty = !!state.lefty;
       cam.yaw = state.cam.yaw; cam.pitch = state.cam.pitch; cam.zoom = state.cam.zoom || 1;
       const ctxScale = dpr; ctx.setTransform(ctxScale, 0, 0, ctxScale, 0, 0);
       setupBasis();
-      const { P, setup, o } = state;
+      const { setup, o } = state;
+      const fx = state.fx || null;                       // v1.0.3: teaching bundle (absent → plain v1.0.2 drawing)
+      const P = fx ? fx.P : state.P, m = fx ? fx.m : state.m;
+      const reduce = !!state.reduce;
       drawGround(setup, o);
       shadow(P);
+      const feet = fx && o.pressure ? drawPressure(P, m) : null;  // on the ground, under the body
       if (o.ghost && state.ghostPose) { const gl = []; bodyPrims(gl, state.ghostPose, setup, true); drawPrims(gl); }
       if (o.trail) { drawPath(state.path, state.t, 'rgba(110,231,183,0.55)', 'hands'); drawPath(state.path, state.t, PALETTE.trail, 'head'); }
+      if (fx && o.blur && !reduce && state.moving) drawBlur(state.path, state.t, fx); // v1.0.3: no blur on holds/scrubs
+      if (fx && o.tracer && !reduce) drawTracer(fx.tracer);
       const list = [];
       bodyPrims(list, P, setup, false);
       // ball participates in depth sorting via a deferred primitive
       const bp = proj(P.ball.pos); if (bp) list.push({ d: bp.d, fn: () => drawBall(P, setup) });
       drawPrims(list);
+      if (fx && !reduce) drawImpact(setup, fx.impactAge, setup.club.kind === 'full' && /iron|wedge/.test(setup.club.id));
       if (o.plane) drawPlane(setup);
       if (o.headbox && state.ghostPose) drawHeadBox(state.ghostPose);
-      if (o.spine) drawSpine(P, state.m);
-      if (o.angles && state.m) drawAngles(P, state.m, setup);
+      if (o.spine) drawSpine(P, m);
+      if (fx && o.cues) { drawFocus(P, fx.focus, state.t, reduce); drawMotion(fx); }
+      if (feet) pressureLabels(feet);
+      if (o.angles && m) drawAngles(P, m, setup);
+      if (fx && o.dial) drawDial(m, P);
     }
 
     return {

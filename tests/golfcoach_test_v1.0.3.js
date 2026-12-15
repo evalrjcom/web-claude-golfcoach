@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /*!
- * golfcoach_test_v1.0.2.js — Golf Coach v1.0.2 CI checks (Node ≥ 18, no dependencies)
- * Run: node tests/golfcoach_test_v1.0.2.js   (exit code 1 on any failure)
+ * golfcoach_test_v1.0.3.js — Golf Coach v1.0.3 CI checks (Node ≥ 18, no dependencies)
+ * Run: node tests/golfcoach_test_v1.0.3.js   (exit code 1 on any failure)
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const rd = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 let fails = 0, passes = 0;
 function check(name, cond, detail) {
@@ -79,6 +79,19 @@ for (const club of Object.keys(G.CLUBS)) {
   }
 }
 check('NaN time is safe', finite(e.poseAt(NaN)));
+
+// ---- 5. v1.0.3 teaching layer bundle
+e.set({ club: 'iron7', swing: 'full' });
+const tl = e.timeline;
+const fxA = e.fx(e.keyTime(0) - 0.1), fxI = e.fx(tl.t[tl.impIdx] + 0.2), fxD = e.fx(tl.t[tl.topIdx] + 0.05);
+check('fx: no tracer before impact', fxA.tracer.length === 0);
+check('fx: tracer after impact', fxI.tracer.length > 2 && fxI.tracer.every((p) => Number.isFinite(p.x + p.y + p.z)));
+check('fx: downswing is slow-motion zone', fxD.slowZone === true && fxA.slowZone === false);
+check('fx: focus list per key', e.keys.every((k, i) => Array.isArray(e.fx(e.keyTime(i)).focus) && e.fx(e.keyTime(i)).focus.length > 0));
+check('fx: still during lead-in (no motion)', Math.abs(fxA.mn.hipTurn - fxA.m.hipTurn) < 0.01);
+check('fx: hips turning toward target in downswing', fxD.mn.hipTurn < fxD.m.hipTurn);
+check('fx: weight moving to lead side in downswing', fxD.mn.leadWeight > fxD.m.leadWeight);
+check('fx: NaN-safe', Number.isFinite(e.fx(NaN).m.spineFwd));
 
 console.log((fails ? '✗ ' : '✓ ') + passes + ' passed, ' + fails + ' failed');
 process.exit(fails ? 1 : 0);

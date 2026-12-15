@@ -1,4 +1,4 @@
-# Golf Coach v1.0.2 — User Guide
+# Golf Coach v1.0.3 — User Guide
 
 ## 1. The stage
 - **Play / Pause** (Space) runs the animation. **⏮ / ⏭** (← / →) jump between swing positions. **◀ / ▶** (`,` / `.`) step one frame. You can also drag the scrubber.
@@ -8,7 +8,16 @@
 - **Overlays** are in *Training setup*: swing plane (P), spine lines, angle labels, club and hand path (T), address ghost (G), head circle and alignment sticks.
 - **Golfer:** you can switch to a left-handed golfer, which mirrors the whole scene.
 
-## 2. Learning path
+## 2. Reading the animation (teaching layer)
+- **Guided playback** is on by default. The golfer stops at each P-position for about 1.4 s, and a caption shows the position's one-line cue. The downswing through impact plays at 30% speed (a *Slow motion* badge appears) because in real time it lasts only about a quarter of a second. Turn this off in *Training setup* for a continuous swing.
+- **Gold glow:** the body part to watch in the current stretch of the swing (spine and knees at address, shoulders in the takeaway, wrists at P3, hips leading the downswing, hands at delivery and impact, and so on).
+- **Arrows:** green for the hands, blue ring for the hips, green ring for the shoulders, gold along the ground for weight. They show the direction of motion right now; if there's no arrow, that part isn't moving. The shoulder ring tilts with your spine because the shoulders turn around the bent spine.
+- **Foot pads:** the size and colour of each pad, from cool to hot, show how much of your weight that foot carries, with the percentage beside it.
+- **Top-view dial** (bottom left): hip line (blue) and shoulder line (green) seen from above, against the dashed target line. The gap between the two lines is the X-factor.
+- **Club blur, impact ring, divot spray and ball tracer:** club speed, the moment of contact, ball-then-turf contact for irons, and the ball's flight.
+- Keyboard: **M** toggles the motion cues. Every element can be switched off individually, and *Reduced motion* removes the blur, flash, tracer and pulsing.
+
+## 3. Learning path
 1. **Setup tab:** learn the grip and the posture routine, then compare each club's spec column with the model column.
 2. **Learn tab:** step from P1 to P10 at 0.1× and read the checkpoints for each position. Turn on *Spoken coach* if you want the cues read out.
 3. **Drills tab:** start with the Rookie drills. *Watch demo* loads the right club, swing and camera.
@@ -17,7 +26,7 @@
 6. **Plan tab:** follow the 4-week plan and log every session.
 7. **Challenge tab:** check that you can recognise each position and know the setup numbers.
 
-## 3. Swing positions (P-system)
+## 4. Swing positions (P-system)
 | P | Position | Key checkpoint |
 |---|---|---|
 | P1 | Address | Hip hinge about 35–40°, knees flexed about 20–25°, ball placed for the club |
@@ -31,11 +40,11 @@
 | P9 | Trail arm parallel | Mirror of P3 |
 | P10 | Finish | Balanced, facing the target, held for a three-count |
 
-## 4. Your data
+## 5. Your data
 Plan checkboxes, the practice log, best scores and settings are stored only in this browser, in IndexedDB. Data from v1.0.0 and v1.0.1 moves across automatically the first time you open v1.0.2. **Export backup** downloads a JSON file. **Import backup** restores one: the file is checked and limited to 512 KB, and it replaces your current data after you confirm.
 
-## 5. Screen stays on
+## 6. Screen stays on
 While tempo practice or a drill timer is running, the app asks the browser to keep the screen awake (Screen Wake Lock). The screen sleeps normally again when you stop. Browsers without Wake Lock just ignore this.
 
-## 6. Safety
+## 7. Safety
 This app is practice support, not a substitute for a golf professional. Warm up first, use a swing speed you can control, and stop if anything hurts. When tempo practice is on, keep the volume low and stay aware of the people around you.

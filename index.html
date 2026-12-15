@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Golf Coach v1.0.2 — index.html (entry point; loads golfcoach_*_v1.0.2 assets) -->
+<!-- Golf Coach v1.0.3 — index.html (entry point; loads golfcoach_*_v1.0.3 assets) -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -9,11 +9,11 @@
   <meta name="description" content="Golf Coach — an animated beginner golf instructor: 3D swing positions P1–P10, setup specs, pro drills, tempo trainer and practice plan.">
   <meta name="theme-color" content="#0d1118">
   <meta name="color-scheme" content="dark">
-  <title>Golf Coach v1.0.2 — Beginner swing studio</title>
+  <title>Golf Coach v1.0.3 — Beginner swing studio</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="assets/golfcoach_icon_v1.0.2.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="assets/golfcoach_icon_v1.0.2.svg">
-  <link rel="stylesheet" href="assets/golfcoach_v1.0.2.css">
+  <link rel="icon" href="assets/golfcoach_icon_v1.0.3.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/golfcoach_icon_v1.0.3.svg">
+  <link rel="stylesheet" href="assets/golfcoach_v1.0.3.css">
 </head>
 <body>
   <a class="skip" href="#panel">Skip to coaching panel</a>
@@ -26,7 +26,7 @@
       </div>
     </div>
     <div class="status">
-      <span class="ver">v1.0.2</span>
+      <span class="ver">v1.0.3</span>
       <span id="status" class="pill" role="status">Loading engine…</span>
     </div>
   </header>
@@ -57,6 +57,8 @@
         </div>
         <div class="hint" id="hint">Drag to orbit · Ctrl/⌘ + scroll to zoom</div>
         <div class="tempo-beat" id="tempoBeat" hidden><i></i><i></i><i></i></div>
+        <div class="caption" id="caption" aria-live="polite" hidden></div>
+        <div class="slowmo" id="slowmo" hidden>Slow motion</div>
       </div>
 
       <div class="timeline" id="timeline" aria-label="Swing positions"></div>
@@ -98,10 +100,16 @@
           </label>
         </div>
         <div class="toggles" role="group" aria-label="Overlays">
+          <label><input type="checkbox" id="oGuided" checked> Guided playback</label>
+          <label><input type="checkbox" id="oCues" checked> Motion cues &amp; focus <kbd>M</kbd></label>
+          <label><input type="checkbox" id="oPressure" checked> Foot pressure</label>
+          <label><input type="checkbox" id="oDial" checked> Rotation dial</label>
+          <label><input type="checkbox" id="oBlur" checked> Club blur</label>
+          <label><input type="checkbox" id="oTracer" checked> Ball tracer</label>
           <label><input type="checkbox" id="oPlane"> Swing plane <kbd>P</kbd></label>
           <label><input type="checkbox" id="oSpine" checked> Spine / shoulder / hip lines</label>
           <label><input type="checkbox" id="oAngles"> Angle labels</label>
-          <label><input type="checkbox" id="oTrail" checked> Club &amp; hand path <kbd>T</kbd></label>
+          <label><input type="checkbox" id="oTrail"> Club &amp; hand path <kbd>T</kbd></label>
           <label><input type="checkbox" id="oGhost"> Address ghost <kbd>G</kbd></label>
           <label><input type="checkbox" id="oHead"> Head circle</label>
           <label><input type="checkbox" id="oGuides" checked> Alignment sticks</label>
@@ -116,11 +124,11 @@
 
   <footer class="foot">
     <p>Virtual practice for beginners — not a substitute for lessons with a qualified golf professional. Angles and ranges are typical teaching references; your best setup depends on your body and equipment. Warm up and stop if anything hurts.</p>
-    <p>Your progress, practice log and scores are stored only on this device. Pro principles are paraphrased from the published books named with them. <a href="https://github.com/evalrjcom/web-claude-golfcoach" rel="noopener noreferrer">Source on GitHub</a> · Golf Coach v1.0.2</p>
+    <p>Your progress, practice log and scores are stored only on this device. Pro principles are paraphrased from the published books named with them. <a href="https://github.com/evalrjcom/web-claude-golfcoach" rel="noopener noreferrer">Source on GitHub</a> · Golf Coach v1.0.3</p>
   </footer>
 
-  <script src="assets/golfcoach_engine_v1.0.2.js"></script>
-  <script src="assets/golfcoach_contentkit_v1.0.2.js"></script>
-  <script src="assets/golfcoach_app_v1.0.2.js"></script>
+  <script src="assets/golfcoach_engine_v1.0.3.js"></script>
+  <script src="assets/golfcoach_contentkit_v1.0.3.js"></script>
+  <script src="assets/golfcoach_app_v1.0.3.js"></script>
 </body>
 </html>

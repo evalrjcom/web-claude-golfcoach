@@ -1,9 +1,9 @@
-# Golf Coach v1.0.2 — Developer Guide
+# Golf Coach v1.0.3 — Developer Guide
 
 ## Architecture
 The app is static and has no build step. Script load order is: engine, then contentkit, then app. Boot is asynchronous: the content JSON and the IndexedDB state load in parallel, then `startApp()` builds the UI.
 
-- **`assets/golfcoach_engine_v1.0.2.js`** (`window.GolfEngine`, or `module.exports` in Node)
+- **`assets/golfcoach_engine_v1.0.3.js`** (`window.GolfEngine`, or `module.exports` in Node)
   - World frame for a right-handed golfer: +x points to the target, +y is up, +z points from the golfer toward the ball. Units are metres.
   - `CLUBS` holds one setup per club: length, lie, address lie (`addrLie`), stance, ball x, hands z, address and impact shaft lean, spine bend and tilt, pelvis offsets and weight spec.
   - Keyframes: `FULL_KEYS` (P1–P10), `CHIP_KEYS` and `PUTT_KEYS`. Each key sets these channels:
@@ -28,16 +28,16 @@ The app is static and has no build step. Script load order is: engine, then cont
   - `measure()` turns a solved pose into coaching metrics. Lead-side weight is a centre-of-mass proxy anchored to each club's address spec.
   - Club and hand paths are precomputed at 240 Hz when the setup is rebuilt, so the path overlay costs O(1) per frame.
   - Renderer: perspective projection with an orbit camera and a painter's sort of capsules, spheres and polygons. It sizes for devicePixelRatio (capped at 2) and has a left-handed mirror.
-- **`assets/golfcoach_content_v1.0.2.json`**: coaching content. **`assets/golfcoach_contentkit_v1.0.2.js`** (`window.GolfContent`, or `module.exports` in Node) loads it with a 10 s timeout and a 2 MB limit, then validates it:
+- **`assets/golfcoach_content_v1.0.3.json`**: coaching content. **`assets/golfcoach_contentkit_v1.0.3.js`** (`window.GolfContent`, or `module.exports` in Node) loads it with a 10 s timeout and a 2 MB limit, then validates it:
   - Missing sections are fatal; the app shows an error card with a Retry button.
   - Invalid entries are dropped with console warnings.
   - Cross-references are checked: faults to drill ids, phases to pro ids, and presets to club, swing and camera.
   - Keys are copied from a whitelist (safe against prototype pollution), and the result is deep-frozen.
-- **`assets/golfcoach_render_worker_v1.0.2.js`**: the page transfers `#stage` to an OffscreenCanvas. The worker runs its own engine instance, kept in sync through `config` messages sent from `engineSet()`. Frame messages are small and coalesced (latest frame wins) to one draw per worker rAF.
+- **`assets/golfcoach_render_worker_v1.0.3.js`**: the page transfers `#stage` to an OffscreenCanvas. The worker runs its own engine instance, kept in sync through `config` messages sent from `engineSet()`. Frame messages are small and coalesced (latest frame wins) to one draw per worker rAF.
   - If OffscreenCanvas or workers are missing, the page draws on the main thread instead.
   - A worker error swaps in a fresh `<canvas>` (a transferred canvas can never get a 2D context again) and rebinds the listeners.
   - `?noworker` forces the main-thread path.
-- **`assets/golfcoach_app_v1.0.2.js`**: controller.
+- **`assets/golfcoach_app_v1.0.3.js`**: controller.
   - The rAF loop runs only while playing, while tempo practice is on, or while the camera is tweening.
   - Panels for the seven tabs are built with `h()`, a DOM builder that only uses textContent.
   - The tempo trainer schedules tones on the Web Audio clock with 200 ms lookahead, and animation time is derived from the same clock.
@@ -68,17 +68,17 @@ All fields are strings of at most 800 characters unless noted.
 
 ## Testing
 ```bash
-node tests/golfcoach_test_v1.0.2.js   # 135 checks; the CI runs the same script before every deploy
+node tests/golfcoach_test_v1.0.3.js   # 143 checks; the CI runs the same script before every deploy
 python3 -m http.server 8000
 ```
 The engine's `_test` export includes `solveSetup` and `handGap` for posture experiments.
 
 ## CI / deploy
-`.github/workflows/golfcoach_ci_pages_v1.0.2.yml`:
+`.github/workflows/golfcoach_ci_pages_v1.0.3.yml`:
 1. A `test` job runs on Node 20 and executes the checks plus `node --check` on every script.
 2. If the tests pass on `main`, a `deploy` job copies only the runtime files into `_site` and publishes them with `deploy-pages@v4`.
 3. Set the Pages source to **GitHub Actions** once.
-Headless Chrome / Playwright screenshots of each tab at 1400×900 and 390×844 were used to verify v1.0.2, with zero console errors.
+Headless Chrome / Playwright screenshots of each tab at 1400×900 and 390×844 were used to verify v1.0.3, with zero console errors.
 
 ## Security model
 - The CSP meta tag allows only `'self'` for scripts and styles. There is no inline script or style attribute: style changes go through CSSOM only. `object-src 'none'`, `base-uri 'none'` and `form-action 'none'` are set.
@@ -105,7 +105,42 @@ Every versioned name changes together on a release:
 
 Search for the old version string before tagging a release.
 
+## Teaching layer (v1.0.3)
+`engine.fx(t)` builds one bundle per frame. It is used by both the worker and the main-thread renderer, and costs about 20 µs.
+
+| Field | Meaning |
+|---|---|
+| `P`, `m` | pose and metrics now |
+| `Pn`, `mn` | the same 70 ms ahead (motion arrows are drawn from the difference, so still moments show none) |
+| `seg`, `keyId` | current segment and its start key |
+| `focus` | parts to highlight, from `FOCUS[keyId]` |
+| `segDW` | lead-weight change across the whole segment, from `keyLead[]` precomputed at rebuild; the weight arrow shows only when the frame trend agrees with it |
+| `impactAge` | time since impact |
+| `tracer` | 29 sampled ball positions |
+| `slowZone` | true from the top through the segment after impact |
+
+The renderer adds these teaching elements:
+- focus glow
+- motion arrows (hands vector, hip ring around vertical, shoulder ring in the spine-perpendicular plane, ground weight arrow)
+- foot-pressure pads
+- top-view dial inset
+- club blur (only while `moving`)
+- impact ring and divot spray
+- ball tracer
+
+Each element has its own overlay flag (`cues pressure dial blur tracer`), and the worker accepts these flags by whitelist. Guided playback runs in the app's frame loop:
+- It clamps time to the next key and holds there for 1.4 s, with a DOM caption (`aria-live`).
+- It plays `slowZone` at 0.3× when the speed is at least 0.25×.
+- Manual navigation cancels a hold.
+
 ## Changelog
+
+### v1.0.3 (intuitive animation)
+- Added the teaching layer and guided playback described above, with toggles in Training setup, the **M** shortcut and a "How to read the animation" legend on the Learn tab.
+- Pressure keyframes now rise toward the lead side through impact as taught (7-iron: P4 28% → P7 82% → P8 94%).
+- On phones, the caption replaces the HUD label at the top so it never covers the feet, pads or dial, and the gesture hint hides after the first touch.
+- The club and hand path is off by default for new users, because the tracer, blur and arrows now carry the motion. Saved choices are kept.
+- Tests: 143 checks, including the fx bundle (tracer only after impact, slow zone, focus lists, still lead-in, downswing hip and weight direction, NaN safety).
 
 ### v1.0.2 (implemented the v1.0.1 audit suggestions)
 - **Posture geometry.** The hip joints moved 3 cm forward, over the heels. Thighs now start ahead of the joint (`THIGH_FWD`) and use one radius for drawing and measuring. `solveSetup()` uses a damped secant method to solve each club's hand position so the butt-to-thigh gap equals its `gapIn` spec (driver 7 in through chip 3.5 in). The Setup tab shows the measured gap and the shaft angle at address. The long clubs were retuned to a hands-low address so the lead arm hangs straight, and the trail shoulder gets a larger protraction allowance.

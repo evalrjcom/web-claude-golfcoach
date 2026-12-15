@@ -1,6 +1,6 @@
 {
  "schema": "golfcoach-content",
- "version": "1.0.2",
+ "version": "1.0.3",
  "PHASES": {
   "P1": {
    "title": "P1 · Address",

@@ -1,6 +1,8 @@
-# Golf Coach v1.0.2 — Beginner swing studio
+# Golf Coach v1.0.3 — Beginner swing studio
 
-> v1.0.2 adds an OffscreenCanvas render worker, IndexedDB storage, JSON coaching content, a CI and Pages pipeline, Screen Wake Lock, Ctrl/⌘+scroll zoom, and an address posture solved to the hand-gap spec. See the changelog in docs/DEVELOPER_GUIDE_v1.0.2.md.
+> v1.0.3 adds a teaching layer to the animation: guided playback with a caption at each position, slow motion through impact, motion arrows, highlighted body parts, foot-pressure pads, a top-view rotation dial, club blur, an impact flash and a ball tracer.
+>
+> v1.0.2 added an OffscreenCanvas render worker, IndexedDB storage, JSON coaching content, a CI and Pages pipeline, Screen Wake Lock, Ctrl/⌘+scroll zoom, and an address posture solved to the hand-gap spec. See the changelog in docs/DEVELOPER_GUIDE_v1.0.3.md.
 
 **Live app:** https://evalrjcom.github.io/web-claude-golfcoach/
 
@@ -22,6 +24,14 @@ The app has no build step and no dependencies, and it makes no network requests.
 
 **Stage:** play, pause, frame step and scrub. Speeds are 0.1×, 0.25×, 0.5× and 1×. Cameras are face-on, down-the-line, ¾ and overhead, and you can drag to orbit or pinch to zoom.
 
+**Teaching layer (on by default):**
+- Guided playback pauses on every position with a caption, and slows the downswing so you can follow it.
+- Arrows show where the hands, hips, shoulders and weight are moving.
+- A gold glow marks the body part to watch.
+- Pads under the feet show foot pressure.
+- A top-view dial shows hip and shoulder rotation.
+- Club blur, an impact ring with divot, and a ball tracer show speed, the strike and the ball's flight.
+
 **Overlays:** swing plane, spine/shoulder/hip lines, angle labels, club and hand path, address ghost, head circle and alignment sticks.
 
 **Other options:** right- or left-handed golfer, spoken coach, reduced motion, keyboard shortcuts and install as an app (PWA).
@@ -30,19 +40,19 @@ The app has no build step and no dependencies, and it makes no network requests.
 
 ```
 index.html                         entry point (CSP-locked)
-golfcoach_sw_v1.0.2.js             offline service worker
+golfcoach_sw_v1.0.3.js             offline service worker
 manifest.webmanifest
-assets/golfcoach_engine_v1.0.2.js         swing engine + renderer (browser, worker and Node)
-assets/golfcoach_render_worker_v1.0.2.js  OffscreenCanvas render worker
-assets/golfcoach_content_v1.0.2.json      coaching content (edit this to add drills etc.)
-assets/golfcoach_contentkit_v1.0.2.js     content loader + validator
-assets/golfcoach_app_v1.0.2.js            UI controller
-tests/golfcoach_test_v1.0.2.js            CI checks (node, no deps)
-.github/workflows/golfcoach_ci_pages_v1.0.2.yml  test → deploy to Pages
-assets/golfcoach_v1.0.2.css        styles
-assets/golfcoach_icon_v1.0.2.svg   icon
-docs/USER_GUIDE_v1.0.2.md
-docs/DEVELOPER_GUIDE_v1.0.2.md
+assets/golfcoach_engine_v1.0.3.js         swing engine + renderer (browser, worker and Node)
+assets/golfcoach_render_worker_v1.0.3.js  OffscreenCanvas render worker
+assets/golfcoach_content_v1.0.3.json      coaching content (edit this to add drills etc.)
+assets/golfcoach_contentkit_v1.0.3.js     content loader + validator
+assets/golfcoach_app_v1.0.3.js            UI controller
+tests/golfcoach_test_v1.0.3.js            CI checks (node, no deps)
+.github/workflows/golfcoach_ci_pages_v1.0.3.yml  test → deploy to Pages
+assets/golfcoach_v1.0.3.css        styles
+assets/golfcoach_icon_v1.0.3.svg   icon
+docs/USER_GUIDE_v1.0.3.md
+docs/DEVELOPER_GUIDE_v1.0.3.md
 ```
 
 ## Run locally
@@ -53,14 +63,14 @@ python3 -m http.server 8000   # then open http://localhost:8000
 
 ## Deploy
 
-Recommended: **Settings → Pages → Source: GitHub Actions**. The workflow `golfcoach_ci_pages_v1.0.2.yml` runs the tests on every push and deploys only when they pass.
+Recommended: **Settings → Pages → Source: GitHub Actions**. The workflow `golfcoach_ci_pages_v1.0.3.yml` runs the tests on every push and deploys only when they pass.
 
 Alternative with no CI gate: *Deploy from a branch* → `main` / `(root)`.
 
 ## Test
 
 ```bash
-node tests/golfcoach_test_v1.0.2.js
+node tests/golfcoach_test_v1.0.3.js
 ```
 
 The script checks that versions agree, that every referenced asset exists, that the content validates, and that every club and swing meets these engine invariants:
@@ -72,7 +82,7 @@ The script checks that versions agree, that every referenced asset exists, that 
 
 ## Editing coaching content
 
-Edit `assets/golfcoach_content_v1.0.2.json`, then run the test script. Invalid entries are listed and dropped instead of breaking the app. The field rules are in the Developer Guide.
+Edit `assets/golfcoach_content_v1.0.3.json`, then run the test script. Invalid entries are listed and dropped instead of breaking the app. The field rules are in the Developer Guide.
 
 ## Disclaimer
 

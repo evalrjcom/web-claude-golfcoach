@@ -1,4 +1,4 @@
-/* golfcoach_v1.0.2.css — Golf Coach v1.0.2 styles (dark studio theme, mobile-first) */
+/* golfcoach_v1.0.3.css — Golf Coach v1.0.3 styles (dark studio theme, mobile-first) */
 :root {
   --bg: #0d1118; --bg2: #121823; --panel: #161d29; --panel2: #1c2533; --line: #263142;
   --text: #e8edf5; --muted: #9aa7ba; --accent: #4ade80; --accent2: #ffcc4d; --blue: #93c5fd;
@@ -176,3 +176,31 @@ body.quizzing .timeline, body.quizzing .scrub { visibility: hidden; }
 /* v1.0.1: locked transport is visibly disabled during quiz rounds and tempo practice */
 body.quizzing .controls button:not(#btnLoop), body.tempoing .controls button:not(#btnLoop) { opacity: .4; pointer-events: none; }
 body.tempoing .timeline, body.tempoing .scrub { opacity: .5; pointer-events: none; }
+/* v1.0.3 teaching layer: caption bubble, slow-motion badge, legend swatches */
+.caption { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); max-width: min(78%, 520px); text-align: center;
+  background: rgba(10,13,19,.86); border: 1px solid rgba(255,204,77,.55); border-radius: 12px; padding: 8px 14px; pointer-events: none;
+  box-shadow: 0 6px 24px rgba(0,0,0,.4); animation: capIn .25s ease-out; }
+.caption b { display: block; font-size: 12px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+.caption span { display: block; font-size: clamp(16px, 2.4vw, 21px); font-weight: 800; color: var(--accent2); }
+@keyframes capIn { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.slowmo { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 800; letter-spacing: .14em;
+  text-transform: uppercase; color: #062312; background: var(--accent2); border-radius: 999px; padding: 3px 10px; pointer-events: none; }
+ul.legend { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+ul.legend li { display: grid; grid-template-columns: 18px 1fr; column-gap: 8px; align-items: start; }
+ul.legend li > :not(i) { grid-column: 2; }
+ul.legend li { display: block; padding-left: 26px; position: relative; }
+ul.legend .sw { position: absolute; left: 0; top: 3px; width: 16px; height: 16px; border-radius: 50%; }
+.sw.gold { background: rgba(255,204,77,.75); box-shadow: 0 0 8px rgba(255,204,77,.8); }
+.sw.green { background: rgb(110,231,183); }
+.sw.heat { background: linear-gradient(135deg, #50aaff, #ff6e37); }
+.sw.blue { background: conic-gradient(rgb(147,197,253) 0 50%, rgb(110,231,183) 50% 100%); }
+.sw.white { background: #fff; border: 2px solid var(--accent2); }
+@media (max-width: 560px) { .caption { bottom: 30px; max-width: 70%; } }
+/* v1.0.3: phones — the caption takes the HUD label's spot at the top (it repeats the label) so it never covers the
+   feet, pressure pads or the rotation dial; the gesture hint disappears after the first touch */
+@media (max-width: 560px) {
+  .caption { top: 8px; bottom: auto; left: 8px; right: 92px; transform: none; max-width: none; text-align: left; animation: capInM .25s ease-out; }
+  @keyframes capInM { from { opacity: 0; } to { opacity: 1; } }
+  body.captioned .hud-phase { visibility: hidden; }
+  body.captioned .hint, body.hint-done .hint { display: none; }
+}

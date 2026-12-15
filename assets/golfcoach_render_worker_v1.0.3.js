@@ -1,5 +1,5 @@
 /*!
- * golfcoach_render_worker_v1.0.2.js — Golf Coach v1.0.2 OffscreenCanvas render worker
+ * golfcoach_render_worker_v1.0.3.js — Golf Coach v1.0.3 OffscreenCanvas render worker
  * Pose solving + Canvas2D drawing run here so the page's main thread only handles input, HUD text and audio.
  * Protocol (main → worker):
  *   {type:'init', canvas: OffscreenCanvas}          transferable
@@ -10,7 +10,7 @@
  */
 'use strict';
 try {
-  importScripts('golfcoach_engine_v1.0.2.js');
+  importScripts('golfcoach_engine_v1.0.3.js');
 } catch (e) {
   self.postMessage({ type: 'error', message: 'engine failed to load in worker: ' + (e && e.message) });
 }
@@ -20,7 +20,8 @@ const nextFrame = typeof self.requestAnimationFrame === 'function'
   ? (fn) => self.requestAnimationFrame(fn)
   : (fn) => setTimeout(fn, 16);
 
-const ALLOWED_O = ['plane', 'spine', 'angles', 'trail', 'ghost', 'headbox', 'guides'];
+// v1.0.3: + teaching-layer flags
+const ALLOWED_O = ['plane', 'spine', 'angles', 'trail', 'ghost', 'headbox', 'guides', 'cues', 'pressure', 'dial', 'blur', 'tracer'];
 const num = (v, d) => (Number.isFinite(v) ? v : d);
 
 function draw() {
@@ -28,15 +29,16 @@ function draw() {
   if (!pending || !R || !engine) return;
   const m = pending; pending = null;
   try {
-    const P = engine.poseAt(num(m.t, 0));
-    if (m.reduceBall && P.ball.launched && engine.swingId !== 'putt') P.ball.pos = engine.setup.ball;
+    const fx = engine.fx(num(m.t, 0)); // v1.0.3: pose + look-ahead + focus + tracer in one bundle
+    const P = fx.P;
+    if (m.reduceBall && P.ball.launched && engine.swingId !== 'putt') { P.ball.pos = engine.setup.ball; fx.tracer = []; }
     const o = {};
     for (const k of ALLOWED_O) o[k] = !!(m.o && m.o[k]); // whitelist overlay flags
     const cam = m.cam || {};
     R.draw({
-      P, setup: engine.setup, t: num(m.t, 0), path: engine.path, m: engine.measure(P),
+      fx, P, setup: engine.setup, t: num(m.t, 0), path: engine.path, m: fx.m, reduce: !!m.reduceBall,
       cam: { yaw: num(cam.yaw, 0), pitch: num(cam.pitch, 8), zoom: num(cam.zoom, 1) },
-      lefty: !!m.lefty, o, ghostPose: ghost
+      lefty: !!m.lefty, o, ghostPose: ghost, moving: !!m.moving
     });
   } catch (e) {
     self.postMessage({ type: 'error', message: 'draw failed: ' + (e && e.message) });

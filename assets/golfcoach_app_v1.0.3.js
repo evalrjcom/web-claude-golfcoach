@@ -1,5 +1,5 @@
 /*!
- * golfcoach_app_v1.0.2.js — Golf Coach v1.0.2 application controller
+ * golfcoach_app_v1.0.3.js — Golf Coach v1.0.3 application controller
  * UI wiring for the stage (playback, camera, overlays), the seven coaching tabs, IndexedDB persistence,
  * Web Audio tempo trainer, Screen Wake Lock and the challenge games. Drawing runs in an OffscreenCanvas worker
  * when supported (main-thread fallback). Only same-origin requests (content JSON); no innerHTML.
@@ -7,11 +7,11 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.0.2';
+  const APP_VERSION = '1.0.3';
   const G = window.GolfEngine;
   const K = window.GolfContent;
-  const CONTENT_URL = 'assets/golfcoach_content_v1.0.2.json';
-  const WORKER_URL = 'assets/golfcoach_render_worker_v1.0.2.js';
+  const CONTENT_URL = 'assets/golfcoach_content_v1.0.3.json';
+  const WORKER_URL = 'assets/golfcoach_render_worker_v1.0.3.js';
   let D = null; // v1.0.2: coaching content is loaded + validated from JSON at boot (was a JS global)
   const statusEl = document.getElementById('status');
   if (!G || !K) { if (statusEl) statusEl.textContent = 'Engine failed to load'; return; }
@@ -60,7 +60,9 @@
   // ================================================================ persistence (validated on read)
   const STORE_KEY = 'golfcoach.v1';
   const FOCI = ['Putting', 'Chipping', 'Pitching', 'Irons', 'Woods / Driver', 'Drill', 'On-course', 'Fitness / mobility'];
-  const SETTING_BOOLS = ['plane', 'spine', 'angles', 'trail', 'ghost', 'headbox', 'guides', 'speak', 'reduce', 'loop'];
+  // v1.0.3: + teaching-layer toggles and guided playback
+  const SETTING_BOOLS = ['plane', 'spine', 'angles', 'trail', 'ghost', 'headbox', 'guides', 'speak', 'reduce', 'loop',
+    'cues', 'pressure', 'dial', 'blur', 'tracer', 'guided'];
   function isRealDate(iso) {
     const [y, m, d] = iso.split('-').map(Number);
     const dt = new Date(y, m - 1, d);
@@ -242,8 +244,12 @@
   const S = {
     t: 0, playing: false, speed: st0.speed || 0.5, loop: st0.loop !== false,
     cam: { yaw: 0, pitch: 8, zoom: 1 }, camGoal: null, camName: 'face', lefty: st0.hand === 'l',
-    o: { plane: !!st0.plane, spine: st0.spine !== false, angles: !!st0.angles, trail: st0.trail !== false,
-      ghost: !!st0.ghost, headbox: !!st0.headbox, guides: st0.guides !== false },
+    // v1.0.3: club/hand path now opt-in (the tracer, blur and arrows carry the motion story; saved choices are kept)
+    o: { plane: !!st0.plane, spine: st0.spine !== false, angles: !!st0.angles, trail: st0.trail === true,
+      ghost: !!st0.ghost, headbox: !!st0.headbox, guides: st0.guides !== false,
+      // v1.0.3 teaching layer — on by default for everyone (absent in older saved settings)
+      cues: st0.cues !== false, pressure: st0.pressure !== false, dial: st0.dial !== false, blur: st0.blur !== false, tracer: st0.tracer !== false },
+    guided: st0.guided !== false, holdUntil: 0, captionSeg: -1,
     speak: !!st0.speak, reduce: st0.reduce != null ? st0.reduce : reducePref,
     mode: 'normal', seg: -1, ghostPose: null, phaseListeners: new Set()
   };
@@ -269,7 +275,7 @@
     w.postMessage({ type: 'init', canvas: off }, [off]);
     const api = {
       kind: 'worker', worker: w,
-      draw(st) { w.postMessage({ type: 'frame', t: st.t, cam: { yaw: st.cam.yaw, pitch: st.cam.pitch, zoom: st.cam.zoom }, lefty: st.lefty, o: st.o, reduceBall: st.reduceBall }); },
+      draw(st) { w.postMessage({ type: 'frame', t: st.t, cam: { yaw: st.cam.yaw, pitch: st.cam.pitch, zoom: st.cam.zoom }, lefty: st.lefty, o: st.o, reduceBall: st.reduceBall, moving: !!st.moving }); },
       setSize(ww, hh, d) { w.postMessage({ type: 'size', w: ww, h: hh, dpr: d }); },
       config(cfg) { w.postMessage({ type: 'config', cfg }); },
       terminate() { w.terminate(); }
@@ -300,7 +306,7 @@
   function persistSettings() {
     Object.assign(store.data.settings, {
       club: engine.clubId, swing: engine.swingId, hand: S.lefty ? 'l' : 'r', speed: S.speed, loop: S.loop,
-      speak: S.speak, reduce: S.reduce
+      speak: S.speak, reduce: S.reduce, guided: S.guided
     }, S.o);
     store.save();
   }
@@ -314,15 +320,29 @@
     lastTs = ts;
     if (S.mode === 'tempo') S.t = tempo.animTime();
     else if (S.playing) {
-      S.t += dt * S.speed;
-      if (S.t >= engine.duration) {
-        if (S.loop) S.t = 0; else { S.t = engine.duration; setPlaying(false); }
+      if (S.guided && ts < S.holdUntil) {
+        S.slowmo = false; // v1.0.3: holding on a position so the caption can be read; time does not advance
+      } else {
+        const tl = engine.timeline, seg = engine.segmentAt(S.t);
+        // v1.0.3: guided mode slows the downswing→impact window (it lasts ~0.27 s in real time)
+        const slow = S.guided && S.speed >= 0.25 && seg >= tl.topIdx && seg <= tl.impIdx; // top → just past impact
+        S.slowmo = slow;
+        let nt = S.t + dt * S.speed * (slow ? 0.3 : 1);
+        if (S.guided && seg + 1 < tl.keys.length) {
+          const kt = tl.t[seg + 1];
+          if (S.t < kt - 1e-6 && nt >= kt) { nt = kt; S.holdUntil = ts + GUIDED_HOLD_MS; } // stop exactly on the next P-position
+        }
+        S.t = nt;
+        if (S.t >= engine.duration) {
+          if (S.loop) { S.t = 0; S.holdUntil = 0; } else { S.t = engine.duration; setPlaying(false); }
+        }
       }
     }
     const camMoving = stepCamera(dt);
     render();
-    if (S.playing || S.mode === 'tempo' || camMoving) kick();
+    if (S.playing || S.mode === 'tempo' || camMoving || ts < S.holdUntil + 50) kick();
   }
+  const GUIDED_HOLD_MS = 1400;
   function stepCamera(dt) {
     if (!S.camGoal) return false;
     const g = S.camGoal, c = S.cam;
@@ -336,19 +356,38 @@
 
   const hudPhase = $('#hudPhase'), hudMetrics = $('#hudMetrics');
   function render() {
-    const P = engine.poseAt(S.t);
-    const m = engine.measure(P);
+    const fx = engine.fx(S.t); // v1.0.3: pose, look-ahead pose, focus parts, tracer — one bundle per frame
+    const P = fx.P, m = fx.m;
     const reduceBall = S.reduce;
-    if (reduceBall && P.ball.launched && engine.swingId !== 'putt') P.ball.pos = engine.setup.ball; // no flying ball in reduced motion
+    if (reduceBall && P.ball.launched && engine.swingId !== 'putt') { P.ball.pos = engine.setup.ball; fx.tracer = []; } // no flying ball in reduced motion
     // v1.0.2: worker renderers only need the small state; the main renderer gets the solved pose too
-    renderer.draw({ t: S.t, cam: S.cam, lefty: S.lefty, o: S.o, reduceBall,
-      full: { P, setup: engine.setup, t: S.t, path: engine.path, m, cam: S.cam, lefty: S.lefty, o: S.o, ghostPose: S.ghostPose } });
+    const moving = (S.playing && !(S.guided && performance.now() < S.holdUntil)) || S.mode === 'tempo'; // v1.0.3: blur only while the club really moves
+    renderer.draw({ t: S.t, cam: S.cam, lefty: S.lefty, o: S.o, reduceBall, moving,
+      full: { fx, P, setup: engine.setup, t: S.t, path: engine.path, m, cam: S.cam, lefty: S.lefty, o: S.o, ghostPose: S.ghostPose, reduce: S.reduce, moving } });
+    updateCaption(fx.seg);
     document.body.classList.toggle('quizzing', S.mode === 'quiz'); // hide timeline/scrubber so they can't give the answer away
     document.body.classList.toggle('tempoing', S.mode === 'tempo'); // v1.0.1: show transport as locked during tempo practice
     const seg = engine.segmentAt(S.t);
     if (seg !== S.seg) { S.seg = seg; onPhase(seg); }
     updateHud(m);
     syncScrub();
+  }
+  // v1.0.3: caption bubble — shown while a guided hold is active or when paused exactly on a P-position
+  const captionEl = $('#caption'), slowEl = $('#slowmo');
+  function updateCaption(seg) {
+    const now = performance.now();
+    const onKey = Math.abs(S.t - engine.keyTime(seg)) < 1e-4;
+    const show = S.mode === 'normal' && ((S.playing && S.guided && now < S.holdUntil) || (!S.playing && onKey));
+    if (show && S.captionSeg !== seg) {
+      const k = engine.keys[seg], ph = D.PHASES[k.id] || {};
+      captionEl.textContent = '';
+      captionEl.append(h('b', { text: k.id + ' · ' + k.name }), h('span', { text: ph.cue || '' }));
+      S.captionSeg = seg;
+    }
+    if (!show) S.captionSeg = -1;
+    if (captionEl.hidden === show) { captionEl.hidden = !show; document.body.classList.toggle('captioned', show); }
+    const slow = S.playing && S.slowmo && S.mode === 'normal';
+    if (slowEl.hidden === slow) slowEl.hidden = !slow;
   }
   function updateHud(m) {
     if (S.mode === 'quiz') { hudMetrics.hidden = true; return; }
@@ -400,7 +439,7 @@
     if (S.playing) { if (S.t >= engine.duration - 1e-3) S.t = 0; kick(); }
   }
   function seek(t) { S.t = clamp(t, 0, engine.duration); kick(); }
-  function goKey(i) { if (S.mode === 'tempo') return; setPlaying(false); const n = engine.keys.length; seek(engine.keyTime(clamp(i, 0, n - 1))); }
+  function goKey(i) { if (S.mode === 'tempo') return; S.holdUntil = 0; setPlaying(false); const n = engine.keys.length; seek(engine.keyTime(clamp(i, 0, n - 1))); }
   const locked = () => S.mode === 'quiz' || S.mode === 'tempo'; // v1.0.1 FIX: transport is locked during a quiz round and tempo practice
   function nextKey() {
     if (locked()) return; const i = engine.segmentAt(S.t); goKey(Math.min(engine.keys.length - 1, i + 1)); }
@@ -454,6 +493,7 @@
   let pinch = null;
   function bindCanvas(cv) {
   cv.addEventListener('pointerdown', (e) => {
+    document.body.classList.add('hint-done'); // v1.0.3: gesture hint has done its job
     try { cv.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: S.cam.zoom }; }
@@ -496,7 +536,8 @@
 
   // ================================================================ settings wiring
   const clubSel = $('#club'), swingSel = $('#swing'), handSel = $('#hand');
-  const toggleMap = { oPlane: 'plane', oSpine: 'spine', oAngles: 'angles', oTrail: 'trail', oGhost: 'ghost', oHead: 'headbox', oGuides: 'guides' };
+  const toggleMap = { oPlane: 'plane', oSpine: 'spine', oAngles: 'angles', oTrail: 'trail', oGhost: 'ghost', oHead: 'headbox', oGuides: 'guides',
+    oCues: 'cues', oPressure: 'pressure', oDial: 'dial', oBlur: 'blur', oTracer: 'tracer' }; // v1.0.3: teaching layer
   function syncSettingsUI() {
     clubSel.value = engine.clubId;
     const short = engine.club.kind !== 'full';
@@ -507,7 +548,7 @@
     swingSel.value = engine.swingId;
     handSel.value = S.lefty ? 'l' : 'r';
     for (const id of Object.keys(toggleMap)) $('#' + id).checked = !!S.o[toggleMap[id]];
-    $('#oSpeak').checked = S.speak; $('#oReduce').checked = S.reduce;
+    $('#oSpeak').checked = S.speak; $('#oReduce').checked = S.reduce; $('#oGuided').checked = S.guided;
     document.body.classList.toggle('reduce', S.reduce);
     btnLoop.setAttribute('aria-pressed', String(S.loop));
     speedSel.value = String(S.speed);
@@ -541,6 +582,7 @@
     $('#' + id).addEventListener('change', (e) => { S.o[toggleMap[id]] = e.target.checked; persistSettings(); kick(); });
   }
   $('#oSpeak').addEventListener('change', (e) => { S.speak = e.target.checked; if (S.speak) speak('Spoken coach on.'); else if ('speechSynthesis' in window) window.speechSynthesis.cancel(); persistSettings(); });
+  $('#oGuided').addEventListener('change', (e) => { S.guided = e.target.checked; S.holdUntil = 0; persistSettings(); kick(); });
   $('#oReduce').addEventListener('change', (e) => { S.reduce = e.target.checked; document.body.classList.toggle('reduce', S.reduce); persistSettings(); kick(); });
 
   function applyPreset(p) {
@@ -580,6 +622,7 @@
       case 'p': case 'P': S.o.plane = !S.o.plane; syncSettingsUI(); persistSettings(); kick(); break;
       case 't': case 'T': S.o.trail = !S.o.trail; syncSettingsUI(); persistSettings(); kick(); break;
       case 'g': case 'G': S.o.ghost = !S.o.ghost; syncSettingsUI(); persistSettings(); kick(); break;
+      case 'm': case 'M': S.o.cues = !S.o.cues; syncSettingsUI(); persistSettings(); kick(); break; // v1.0.3
       default: break;
     }
   });
@@ -705,12 +748,21 @@
         h('li', { text: 'Step position-to-position with ⏮ ⏭ or the P1–P10 buttons; scrub for in-between frames.' }),
         h('li', { text: 'Switch camera: Face-on (1), Down-the-line (2), ¾ (3), Overhead (4). Drag the figure to orbit.' }),
         h('li', { text: 'Turn on the swing plane, angle labels and address ghost to compare your own video side-by-side.' }),
-        h('li', { text: 'Shortcuts: Space play/pause · ←/→ positions · , . frame step · L loop · P plane · T path · G ghost.' })));
+        h('li', { text: 'Guided playback pauses on every position with a caption and slows the strike down — turn it off in Training setup for a continuous swing.' }),
+        h('li', { text: 'Shortcuts: Space play/pause · ←/→ positions · , . frame step · L loop · P plane · T path · G ghost · M motion cues.' })));
+    // v1.0.3: legend for the teaching layer
+    const legend = h('div', { class: 'card' }, h('div', { class: 'eyebrow', text: 'How to read the animation' }),
+      h('ul', { class: 'legend' },
+        h('li', null, h('i', { class: 'sw gold' }), h('b', { text: 'Gold glow' }), ' — the body part to watch in this part of the swing.'),
+        h('li', null, h('i', { class: 'sw green' }), h('b', { text: 'Arrows' }), ' — where the hands, hips and shoulders are moving right now. No arrow means that part is still.'),
+        h('li', null, h('i', { class: 'sw heat' }), h('b', { text: 'Foot pads' }), ' — pressure under each foot. Bigger and warmer means more weight.'),
+        h('li', null, h('i', { class: 'sw blue' }), h('b', { text: 'Top-view dial' }), ' — hip line (blue) and shoulder line (green) seen from above, against the dashed target line.'),
+        h('li', null, h('i', { class: 'sw white' }), h('b', { text: 'Blur, ring and tracer' }), ' — club speed, the moment of impact and the ball\'s flight.')));
     const pros = h('div', { class: 'card' }, h('div', { class: 'eyebrow', text: 'Pro corner' }),
       h('h2', { text: 'Advice from the great teachers' }),
       h('p', { class: 'small muted', text: 'Each card paraphrases a principle from the named book and turns it into something you can practise today.' }),
       Object.keys(D.PROS).map((id) => proCard(id, true)));
-    panel.append(card, how, pros);
+    panel.append(card, legend, how, pros);
     const i = engine.segmentAt(S.t); fill(i, keyInfo(i));
   }
 
@@ -1119,7 +1171,7 @@
   if (!S.reduce && startTab !== 'setup' && startTab !== 'challenge') setPlaying(true); else kick();
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('golfcoach_sw_v1.0.2.js').catch(() => { /* offline cache is optional */ });
+    navigator.serviceWorker.register('golfcoach_sw_v1.0.3.js').catch(() => { /* offline cache is optional */ });
   }
   window.GolfCoachDebug = Object.freeze({ get renderer() { return renderer.kind; }, get storage() { return store.backend; }, get wakeLock() { return wake.active; } });
   } // end startApp
