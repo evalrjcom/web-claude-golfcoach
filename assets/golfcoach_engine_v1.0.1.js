@@ -1,5 +1,5 @@
 /*!
- * golfcoach_engine_v1.0.0.js — Golf Coach v1.0.0 swing engine
+ * golfcoach_engine_v1.0.1.js — Golf Coach v1.0.1 swing engine
  * 3D forward/inverse-kinematics golfer, P1–P10 keyframe timeline, club setups,
  * and a dependency-free Canvas2D renderer with orbit camera and coaching overlays.
  *
@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const D2R = Math.PI / 180;
   const R2D = 180 / Math.PI;
   const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -84,7 +84,7 @@
     { straight: true, id: 'P3', name: 'Lead arm parallel', h: [-0.570, 1.175, 0.151], c: [0.05, 0.95, -0.30], f: [0.4, -0.2, 0.9], pt: 30, px: -0.02, py: 0.925, pz: -0.085, tt: 72, bend: 37, side: 9, heel: 0, look: 0, dt: 0.30, hw: 0.5 },
     { straight: true, id: 'P4', name: 'Top of backswing', h: [-0.38, 1.62, 0.05], c: [0.95, 0.12, -0.10], f: [0.2, -0.8, 0.5], pt: 45, px: -0.02, py: 0.92, pz: -0.08, tt: 90, bend: 36, side: 10, heel: 0, look: 0, stop: true, dt: 0.12, hw: 0.4, top: true },
     { straight: true, id: 'P5', name: 'Downswing — lead arm parallel', h: [-0.507, 1.124, 0.188], c: [0.12, 0.96, -0.26], f: [0.4, -0.2, 0.9], pt: 14, px: 0.05, py: 0.92, pz: -0.09, tt: 55, bend: 37, side: 14, heel: 0.03, look: 0, dt: 0.08, hw: 0.5 },
-    { straight: true, id: 'P6', name: 'Delivery — shaft parallel', h: [-0.201, 0.815, 0.335], c: [-0.96, 0.05, 0.27], f: [0, 0.2, 1], pt: -20, px: 0.08, py: 0.915, pz: -0.09, tt: 22, bend: 37, side: 18, heel: 0.08, look: 0, dt: 0.067, hw: 0.8 },
+    { straight: true, id: 'P6', name: 'Delivery — shaft parallel', h: [-0.201, 0.815, 0.335], c: [-0.96, 0.05, 0.27], f: [0, 0.2, 1], pt: -20, px: 0.08, py: 0.915, pz: -0.09, tt: 22, bend: 37, side: 18, heel: 0.08, look: 0, dt: 0.06667, hw: 0.8 }, // v1.0.1 FIX: 0.12+0.08+0.06667 = 0.2667 s → exact 3:1
     { id: 'P7', name: 'Impact', h: null, c: null, f: [1, 0, 0], pt: -38, px: 0.10, py: 0.925, pz: -0.09, tt: -12, bend: 36, side: 20, heel: 0.15, look: 0, dt: 0.08, hw: 1, impact: true },
     { straight: true, id: 'P8', name: 'Release — shaft parallel', h: [0.272, 0.964, 0.275], c: [0.96, 0.10, 0.25], f: [0, 0.2, 1], pt: -55, px: 0.12, py: 0.935, pz: -0.08, tt: -50, bend: 32, side: 19, heel: 0.35, look: 0.35, dt: 0.12, hw: 0.5 },
     { id: 'P9', name: 'Trail arm parallel', h: [0.44, 1.20, 0.16], c: [-0.10, 0.95, -0.30], f: [-0.4, -0.2, 0.9], pt: -70, px: 0.14, py: 0.945, pz: -0.07, tt: -86, bend: 24, side: 13, heel: 0.7, look: 0.8, dt: 0.50, hw: 0.5 },
@@ -217,7 +217,8 @@
       if (keys[i].stop || i === 0 || i === keys.length - 1) return new Array(NCH).fill(0);
       const out = new Array(NCH);
       const dtt = t[i + 1] - t[i - 1];
-      for (let j = 0; j < NCH; j++) out[j] = (ch[i + 1][j] - ch[i - 1][j]) / dtt;
+      // v1.0.1 FIX: a collapsed neighbourhood (dtt≈0) produced Infinity/NaN tangents → zero tangent instead
+      for (let j = 0; j < NCH; j++) out[j] = dtt > 1e-6 ? (ch[i + 1][j] - ch[i - 1][j]) / dtt : 0;
       return out;
     });
     let topIdx = keys.findIndex((k) => k.top); if (topIdx < 0) topIdx = 0;
@@ -229,7 +230,10 @@
     const { t, ch, m } = tl, n = t.length;
     if (time <= t[0]) return ch[0].slice();
     if (time >= t[n - 1]) return ch[n - 1].slice();
-    let i = 0; while (i < n - 2 && time > t[i + 1]) i++;
+    // v1.0.1 PERF: binary search for the segment (was a linear scan on every sample)
+    let lo = 0, hi = n - 2;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (t[mid] < time) lo = mid; else hi = mid - 1; }
+    const i = lo;
     const h = t[i + 1] - t[i];
     const u = h > 0 ? (time - t[i]) / h : 1;
     const u2 = u * u, u3 = u2 * u;
@@ -387,13 +391,14 @@
           if (st.swingId === 'three_quarter') {
             const top = keyFromTimeline(ref, lerp(tk(2), tk(3), 0.5), { id: 'P4', name: 'Top (¾ swing)', straight: true, stop: true, top: true, dt: 0.12 });
             const fin = keyFromTimeline(ref, lerp(tk(8), tk(9), 0.35), { id: 'P10', name: 'Finish (¾)', stop: true, dt: 0 });
-            keys = [Object.assign({}, full[0], { dt: 0.28 }), Object.assign({}, full[1], { dt: 0.27 }), Object.assign({}, full[2], { dt: 0.22 }), top,
-              Object.assign({}, full[4], { dt: 0.08 }), Object.assign({}, full[5], { dt: 0.067 }), Object.assign({}, full[6], { dt: 0.08 }),
+            // v1.0.1 FIX: back 0.80 s / down 0.267 s → exact 3:1 (was 0.77 s → 2.88:1)
+            keys = [Object.assign({}, full[0], { dt: 0.29 }), Object.assign({}, full[1], { dt: 0.28 }), Object.assign({}, full[2], { dt: 0.23 }), top,
+              Object.assign({}, full[4], { dt: 0.08 }), Object.assign({}, full[5], { dt: 0.06667 }), Object.assign({}, full[6], { dt: 0.08 }),
               Object.assign({}, full[7], { dt: 0.12 }), Object.assign({}, full[8], { dt: 0.40 }), fin];
             keys = straightenKeys(keys, setup);
           } else { // half: 9 o'clock to 3 o'clock
             keys = [Object.assign({}, full[0], { dt: 0.36 }), Object.assign({}, full[1], { dt: 0.34 }),
-              Object.assign({}, full[2], { name: 'Top — 9 o\'clock', stop: true, top: true, dt: 0.13 }),
+              Object.assign({}, full[2], { name: 'Top — 9 o\'clock', stop: true, top: true, dt: 0.1333 }), // v1.0.1 FIX: 0.70/0.2333 = exact 3:1
               Object.assign({}, full[5], { dt: 0.10 }), Object.assign({}, full[6], { dt: 0.09 }),
               Object.assign({}, full[7], { dt: 0.16 }), Object.assign({}, full[8], { name: 'Finish — 3 o\'clock', stop: true, dt: 0 })];
           }
@@ -476,8 +481,13 @@
         for (let i = 0; i < t.length; i++) { const d = Math.abs(time - t[i]); if (d < bd) { bd = d; best = i; } }
         return best;
       },
-      segmentAt(time) { const t = st.tl.t; let i = 0; while (i < t.length - 1 && time >= t[i + 1]) i++; return i; },
+      segmentAt(time) {
+        const t = st.tl.t; if (!Number.isFinite(time)) return 0;
+        let i = 0; while (i < t.length - 1 && time >= t[i + 1] - 1e-9) i++; // v1.0.1 FIX: float epsilon so seeking to keyTime(i) always lands on key i
+        return i;
+      },
       poseAt(time) {
+        if (!Number.isFinite(time)) time = 0; // v1.0.1 FIX: NaN time (e.g. bad scrub value) poisoned every joint
         const c = sampleChannels(st.tl, clamp(time, 0, st.tl.total));
         const P = solvePose(c, st.setup);
         P.ball = ballAt(time);
@@ -510,8 +520,11 @@
     const cam = { yaw: 0, pitch: 8, zoom: 1, target: V(0, 0.92, 0.25), dist: 4.6 };
     let lefty = false;
     let basis = null;
+    let sizeDirty = true; // v1.0.1 PERF: getBoundingClientRect() ran every frame (forced layout after HUD writes)
 
     function resize() {
+      if (!sizeDirty && W > 0) return;
+      sizeDirty = false;
       const r = canvas.getBoundingClientRect();
       dpr = Math.min(2, (root.devicePixelRatio || 1));
       const w = Math.max(240, Math.round(r.width)), h = Math.max(200, Math.round(r.height));
@@ -537,7 +550,7 @@
       const q = sub(p, cam.target);
       const depth = dot(q, basis.c);
       const den = cam.dist - depth;
-      if (den < 0.25) return null;
+      if (den < 0.25 || !Number.isFinite(den)) return null; // v1.0.1 FIX: NaN-safe projection
       const k = basis.F / den;
       return { x: basis.cx + dot(q, basis.r) * k, y: basis.cy - dot(q, basis.u) * k, d: depth, s: k };
     }
@@ -747,6 +760,7 @@
 
     return {
       draw, resize, cam,
+      invalidateSize() { sizeDirty = true; },
       get size() { return { w: W, h: H }; }
     };
   }

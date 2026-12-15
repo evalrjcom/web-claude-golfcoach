@@ -1,4 +1,4 @@
-# Golf Coach v1.0.0 — User Guide
+# Golf Coach v1.0.1 — User Guide
 
 ## 1. The stage
 - **Play / Pause** (Space) runs the animation. **⏮ / ⏭** (← / →) jump between swing positions. **◀ / ▶** (`,` / `.`) step one frame. You can also drag the scrubber.

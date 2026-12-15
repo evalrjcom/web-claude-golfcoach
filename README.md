@@ -1,4 +1,6 @@
-# Golf Coach v1.0.0 — Beginner swing studio
+# Golf Coach v1.0.1 — Beginner swing studio
+
+> v1.0.1 is an audit and bug-fix release. See the changelog in docs/DEVELOPER_GUIDE_v1.0.1.md.
 
 **Live app:** https://evalrjcom.github.io/web-claude-golfcoach/
 
@@ -28,15 +30,15 @@ The app has no build step and no dependencies, and it makes no network requests.
 
 ```
 index.html                         entry point (CSP-locked)
-golfcoach_sw_v1.0.0.js             offline service worker
+golfcoach_sw_v1.0.1.js             offline service worker
 manifest.webmanifest
-assets/golfcoach_engine_v1.0.0.js  swing engine + renderer (also loadable in Node for tests)
-assets/golfcoach_data_v1.0.0.js    coaching content
-assets/golfcoach_app_v1.0.0.js     UI controller
-assets/golfcoach_v1.0.0.css        styles
-assets/golfcoach_icon_v1.0.0.svg   icon
-docs/USER_GUIDE_v1.0.0.md
-docs/DEVELOPER_GUIDE_v1.0.0.md
+assets/golfcoach_engine_v1.0.1.js  swing engine + renderer (also loadable in Node for tests)
+assets/golfcoach_data_v1.0.1.js    coaching content
+assets/golfcoach_app_v1.0.1.js     UI controller
+assets/golfcoach_v1.0.1.css        styles
+assets/golfcoach_icon_v1.0.1.svg   icon
+docs/USER_GUIDE_v1.0.1.md
+docs/DEVELOPER_GUIDE_v1.0.1.md
 ```
 
 ## Run locally

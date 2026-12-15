@@ -1,5 +1,5 @@
 /*!
- * golfcoach_data_v1.0.0.js — Golf Coach v1.0.0 coaching content
+ * golfcoach_data_v1.0.1.js — Golf Coach v1.0.1 coaching content
  * Static, read-only content: phase checkpoints, setup specs, drills, faults, pro principles, plan, quiz.
  * Pro principles are paraphrased summaries of widely published teaching ideas, attributed to their books;
  * nothing here is a direct quotation.

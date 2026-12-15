@@ -1,12 +1,12 @@
 /*!
- * golfcoach_app_v1.0.0.js — Golf Coach v1.0.0 application controller
+ * golfcoach_app_v1.0.1.js — Golf Coach v1.0.1 application controller
  * UI wiring for the stage (playback, camera, overlays), the seven coaching tabs, local persistence,
  * Web Audio tempo trainer and the challenge games. No dependencies, no network calls, no innerHTML.
  */
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.0.1';
   const G = window.GolfEngine;
   const D = window.GolfData;
   const statusEl = document.getElementById('status');
@@ -50,15 +50,32 @@
   const fmtDeg = (v) => (v == null || !isFinite(v) ? '—' : Math.round(v) + '°');
   const mToIn = (m) => m * 39.3701;
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-  function todayISO() { const d = new Date(); const z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  function isoLocal(d) { const z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  function todayISO() { return isoLocal(new Date()); }
 
   // ================================================================ persistence (validated on read)
   const STORE_KEY = 'golfcoach.v1';
   const FOCI = ['Putting', 'Chipping', 'Pitching', 'Irons', 'Woods / Driver', 'Drill', 'On-course', 'Fitness / mobility'];
   const SETTING_BOOLS = ['plane', 'spine', 'angles', 'trail', 'ghost', 'headbox', 'guides', 'speak', 'reduce', 'loop'];
+  function isRealDate(iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return y >= 1970 && y <= 2100 && dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+  }
+  const LOG_MAX = 1000;
+  // v1.0.1 FIX: single insertion path — keeps the log sorted newest-first and capped (drill saves skipped both)
+  function addLog(e) {
+    if (!e) return false;
+    store.data.log.unshift(e);
+    store.data.log.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    if (store.data.log.length > LOG_MAX) store.data.log.length = LOG_MAX;
+    store.save();
+    return true;
+  }
   function sanitizeLogEntry(x) {
     if (!x || typeof x !== 'object') return null;
-    const date = typeof x.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.date) ? x.date : null;
+    // v1.0.1 FIX: regex alone accepted impossible dates such as 2026-13-45; round-trip through Date to validate
+    const date = typeof x.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && isRealDate(x.date) ? x.date : null;
     const mins = Number.isFinite(+x.mins) ? clamp(Math.round(+x.mins), 0, 600) : null;
     if (!date || mins == null) return null;
     return {
@@ -78,7 +95,7 @@
     if (s.hand === 'l' || s.hand === 'r') out.settings.hand = s.hand;
     if ([0.1, 0.25, 0.5, 1].includes(s.speed)) out.settings.speed = s.speed;
     if (p.plan && typeof p.plan === 'object') for (const k of Object.keys(p.plan)) if (/^w\d-s\d-t\d$/.test(k) && p.plan[k] === true) out.plan[k] = true;
-    if (Array.isArray(p.log)) out.log = p.log.slice(0, 1000).map(sanitizeLogEntry).filter(Boolean);
+    if (Array.isArray(p.log)) out.log = p.log.slice(0, LOG_MAX).map(sanitizeLogEntry).filter(Boolean);
     if (p.best && typeof p.best === 'object') {
       out.best.streak = Number.isFinite(+p.best.streak) ? clamp(+p.best.streak | 0, 0, 1e6) : 0;
       out.best.quiz = Number.isFinite(+p.best.quiz) ? clamp(+p.best.quiz | 0, 0, D.QUIZ.length) : 0;
@@ -162,6 +179,7 @@
     if (S.reduce && P.ball.launched && engine.swingId !== 'putt') P.ball.pos = engine.setup.ball; // no flying ball in reduced motion
     R.draw({ P, setup: engine.setup, t: S.t, path: engine.path, m, cam: S.cam, lefty: S.lefty, o: S.o, ghostPose: S.ghostPose });
     document.body.classList.toggle('quizzing', S.mode === 'quiz'); // hide timeline/scrubber so they can't give the answer away
+    document.body.classList.toggle('tempoing', S.mode === 'tempo'); // v1.0.1: show transport as locked during tempo practice
     const seg = engine.segmentAt(S.t);
     if (seg !== S.seg) { S.seg = seg; onPhase(seg); }
     updateHud(m);
@@ -211,20 +229,23 @@
   // ================================================================ playback controls
   const btnPlay = $('#btnPlay');
   function setPlaying(p) {
-    S.playing = !!p && S.mode !== 'quiz';
+    S.playing = !!p && S.mode === 'normal'; // v1.0.1 FIX: was allowed during tempo → kept playing after Stop
     btnPlay.textContent = S.playing ? '❚❚ Pause' : '▶ Play';
     btnPlay.setAttribute('aria-label', S.playing ? 'Pause' : 'Play');
     if (S.playing) { if (S.t >= engine.duration - 1e-3) S.t = 0; kick(); }
   }
   function seek(t) { S.t = clamp(t, 0, engine.duration); kick(); }
-  function goKey(i) { setPlaying(false); const n = engine.keys.length; seek(engine.keyTime(clamp(i, 0, n - 1))); }
-  function nextKey() { const i = engine.segmentAt(S.t); goKey(Math.min(engine.keys.length - 1, i + 1)); }
-  function prevKey() { const i = engine.segmentAt(S.t); const kt = engine.keyTime(i); goKey(S.t > kt + 0.005 ? i : i - 1); }
+  function goKey(i) { if (S.mode === 'tempo') return; setPlaying(false); const n = engine.keys.length; seek(engine.keyTime(clamp(i, 0, n - 1))); }
+  const locked = () => S.mode === 'quiz' || S.mode === 'tempo'; // v1.0.1 FIX: transport is locked during a quiz round and tempo practice
+  function nextKey() {
+    if (locked()) return; const i = engine.segmentAt(S.t); goKey(Math.min(engine.keys.length - 1, i + 1)); }
+  function prevKey() { if (locked()) return; const i = engine.segmentAt(S.t); const kt = engine.keyTime(i); goKey(S.t > kt + 0.005 ? i : i - 1); }
   btnPlay.addEventListener('click', () => setPlaying(!S.playing));
   $('#btnNext').addEventListener('click', nextKey);
   $('#btnPrev').addEventListener('click', prevKey);
-  $('#btnFwd').addEventListener('click', () => { setPlaying(false); seek(S.t + 1 / 120); });
-  $('#btnBack').addEventListener('click', () => { setPlaying(false); seek(S.t - 1 / 120); });
+  const stepFrame = (d) => { if (locked()) return; setPlaying(false); seek(S.t + d); };
+  $('#btnFwd').addEventListener('click', () => stepFrame(1 / 120));
+  $('#btnBack').addEventListener('click', () => stepFrame(-1 / 120));
   const btnLoop = $('#btnLoop');
   function setLoop(v) { S.loop = v; btnLoop.setAttribute('aria-pressed', String(v)); persistSettings(); }
   btnLoop.addEventListener('click', () => setLoop(!S.loop));
@@ -232,9 +253,13 @@
   speedSel.value = String(S.speed);
   speedSel.addEventListener('change', () => { const v = parseFloat(speedSel.value); if ([0.1, 0.25, 0.5, 1].includes(v)) S.speed = v; persistSettings(); });
   const scrub = $('#scrub');
-  scrub.addEventListener('input', () => { setPlaying(false); seek((+scrub.value / 1000) * engine.duration); });
-  function syncScrub() {
-    if (document.activeElement === scrub) return;
+  scrub.addEventListener('input', () => {
+    if (locked()) { syncScrub(true); return; }
+    const v = +scrub.value; if (!Number.isFinite(v)) return; // v1.0.1 FIX: NaN guard
+    setPlaying(false); seek((v / 1000) * engine.duration);
+  });
+  function syncScrub(force) {
+    if (!force && document.activeElement === scrub) return;
     const v = String(Math.round((S.t / engine.duration) * 1000));
     if (scrub.value !== v) scrub.value = v;
   }
@@ -254,6 +279,8 @@
   function setCam(name) {
     if (!CAMS[name]) return;
     S.camName = name; S.camGoal = Object.assign({}, CAMS[name]);
+    // v1.0.1 FIX: the scene is mirrored for left-handers, so "behind the golfer" is the opposite yaw
+    if (S.lefty) S.camGoal.yaw = (360 - S.camGoal.yaw) % 360;
     camBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cam === name)));
     kick();
   }
@@ -271,7 +298,7 @@
     p.x = e.clientX; p.y = e.clientY;
     if (pointers.size === 1) {
       S.camGoal = null;
-      S.cam.yaw = (S.cam.yaw + dx * 0.45 * (S.lefty ? -1 : 1) + 360) % 360;
+      S.cam.yaw = (S.cam.yaw + dx * 0.45 + 360) % 360; // v1.0.1: same drag direction for both hands (presets are mirrored instead)
       S.cam.pitch = clamp(S.cam.pitch + dy * 0.3, -4, 82);
       if (S.camName) { S.camName = ''; camBtns.forEach((b) => b.setAttribute('aria-pressed', 'false')); }
       kick();
@@ -284,6 +311,8 @@
   canvas.addEventListener('pointerup', endPtr);
   canvas.addEventListener('pointercancel', endPtr);
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); S.cam.zoom = clamp(S.cam.zoom * Math.exp(-e.deltaY * 0.0012), 0.6, 2.6); kick(); }, { passive: false });
+  // v1.0.1: touch users get touch-specific instructions (pinch-zoom of the canvas is handled by pointer events)
+  if (window.matchMedia('(pointer: coarse)').matches) $('#hint').textContent = 'Drag sideways to orbit · pinch to zoom · tap label for angles';
   // tap the HUD label on phones to show/hide the metric table
   hudPhase.style.pointerEvents = 'auto';
   hudPhase.addEventListener('click', () => document.body.classList.toggle('show-metrics'));
@@ -309,6 +338,10 @@
     speedSel.value = String(S.speed);
   }
   function setClubSwing(club, swing, keepTime) {
+    if (S.mode === 'tempo' && tempo.running) { // v1.0.1 FIX: restart tempo so period/beat times match the new timeline
+      if (club) engine.set({ club }); if (swing) engine.set({ swing });
+      tempo.start(tempo.preset, true); syncSettingsUI(); persistSettings(); clubListeners.forEach((fn) => fn()); return;
+    }
     const opts = {};
     if (club) opts.club = club;
     if (swing) opts.swing = swing;
@@ -325,7 +358,10 @@
   const clubListeners = new Set();
   clubSel.addEventListener('change', () => setClubSwing(clubSel.value, null));
   swingSel.addEventListener('change', () => setClubSwing(null, swingSel.value));
-  handSel.addEventListener('change', () => { S.lefty = handSel.value === 'l'; persistSettings(); clubListeners.forEach((fn) => fn()); kick(); });
+  handSel.addEventListener('change', () => {
+    S.lefty = handSel.value === 'l'; persistSettings(); clubListeners.forEach((fn) => fn());
+    setCam(S.camName || 'face'); // v1.0.1 FIX: re-aim the current preset for the new handedness
+  });
   for (const id of Object.keys(toggleMap)) {
     $('#' + id).addEventListener('change', (e) => { S.o[toggleMap[id]] = e.target.checked; persistSettings(); kick(); });
   }
@@ -349,12 +385,20 @@
     const tag = (e.target && e.target.tagName) || '';
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || e.altKey || e.ctrlKey || e.metaKey) return;
     if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+    if (e.target && e.target.getAttribute && e.target.getAttribute('role') === 'tab' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      // v1.0.1 FIX: WAI-ARIA tablist arrow navigation (previously moved the swing phase)
+      e.preventDefault();
+      const tabs = $$('.tabs button'); const i = tabs.indexOf(e.target);
+      const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      n.focus(); showTab(n.dataset.tab); return;
+    }
+    if (S.mode === 'quiz' && !/^[1-4]$/.test(e.key)) return; // v1.0.1 FIX: no shortcut may reveal the quiz answer
     switch (e.key) {
       case ' ': e.preventDefault(); setPlaying(!S.playing); break;
       case 'ArrowRight': e.preventDefault(); nextKey(); break;
       case 'ArrowLeft': e.preventDefault(); prevKey(); break;
-      case '.': setPlaying(false); seek(S.t + 1 / 120); break;
-      case ',': setPlaying(false); seek(S.t - 1 / 120); break;
+      case '.': stepFrame(1 / 120); break;
+      case ',': stepFrame(-1 / 120); break;
       case '1': setCam('face'); break; case '2': setCam('dtl'); break;
       case '3': setCam('three'); break; case '4': setCam('top'); break;
       case 'l': case 'L': setLoop(!S.loop); break;
@@ -388,21 +432,23 @@
         nextCycle++;
       }
       // visual beat
-      const ph = (now() - start) % period, b = beatsInCycle();
+      const el = now() - start, ph = el < 0 ? -1 : el % period, b = beatsInCycle();
       dots.forEach((d, i) => d.classList.toggle('on', ph >= b[i] && ph < b[i] + 0.12));
     }
     return {
       get running() { return running; },
       get preset() { return preset; },
       set beep(v) { beep = !!v; }, get beep() { return beep; },
-      set gap(v) { gap = clamp(+v || 2.5, 0.8, 6); if (running) this.start(preset); }, get gap() { return gap; },
-      animTime() { if (!running) return S.t; const ph = (now() - start) % period; return Math.min(ph, engine.duration); },
-      start(p) {
+      set gap(v) { gap = clamp(+v || 2.5, 0.8, 6); if (running) { period = engine.duration + gap; start = now() + 0.15; nextCycle = 0; } }, get gap() { return gap; }, // v1.0.1: re-phase without rebuilding the engine
+      animTime() { if (!running) return S.t; const el = now() - start; if (el < 0) return 0; return Math.min(el % period, engine.duration); }, // v1.0.1 FIX: clamp pre-roll
+      start(p, keepClub) {
+        if (!p) return;
         preset = p;
         if (!ac) { try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) ac = new AC(); } catch (e) { ac = null; } }
         if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
-        const wantClub = p.ratio === 2 ? 'putter' : (engine.club.kind === 'full' ? engine.clubId : 'iron7');
-        const wantSwing = p.ratio === 2 ? 'putt' : (engine.club.kind === 'full' ? engine.swingId : 'full');
+        // keepClub: user just picked a club while tempo runs — honour it (ratio still applies)
+        const wantClub = keepClub ? engine.clubId : p.ratio === 2 ? 'putter' : (engine.club.kind === 'full' ? engine.clubId : 'iron7');
+        const wantSwing = keepClub ? engine.swingId : p.ratio === 2 ? 'putt' : (engine.club.kind === 'full' ? engine.swingId : 'full');
         engine.set({ club: wantClub, swing: wantSwing, tempo: { back: p.back / 30, down: p.down / 30 } });
         S.ghostPose = engine.poseAt(0); buildTimeline(); syncSettingsUI();
         period = engine.duration + gap;
@@ -422,7 +468,9 @@
     };
   })();
   const tempoListeners = new Set();
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (tempo.running) tempo.stop(); setPlaying(false); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (tempo.running) tempo.stop(); setPlaying(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } // v1.0.1: also silence speech
+  });
 
   // ================================================================ panels
   const panel = $('#panel');
@@ -542,7 +590,7 @@
       // target line & arrow
       x.strokeStyle = 'rgba(255,255,255,.25)'; x.setLineDash([6, 6]); x.beginPath(); x.moveTo(X(-0.9), Y(b.z)); x.lineTo(X(0.9), Y(b.z)); x.stroke(); x.setLineDash([]);
       x.fillStyle = 'rgba(255,255,255,.6)'; x.font = '600 12px system-ui, sans-serif';
-      x.textAlign = S.lefty ? 'left' : 'right'; x.fillText('Target →'.replace('→', S.lefty ? '' : '→').replace('Target', S.lefty ? '← Target' : 'Target'), X(0.9), Y(b.z) - 8);
+      x.textAlign = S.lefty ? 'left' : 'right'; x.fillText(S.lefty ? '← Target' : 'Target →', X(0.9), Y(b.z) - 8); // v1.0.1: simplified
       // alignment sticks
       x.strokeStyle = '#ff9f43'; x.lineWidth = 3; x.beginPath(); x.moveTo(X(-0.8), Y(0.25)); x.lineTo(X(0.8), Y(0.25)); x.stroke();
       x.beginPath(); x.moveTo(X(-0.8), Y(b.z + 0.2)); x.lineTo(X(0.8), Y(b.z + 0.2)); x.stroke(); x.lineWidth = 1;
@@ -623,7 +671,7 @@
           h('div', { class: 'row' }, timeEl, tbtn)),
         h('div', { class: 'row end', style: 'margin-top:10px' }, h('button', { class: 'btn', type: 'button', text: 'Save to practice log', onclick: () => {
           const e = sanitizeLogEntry({ date: todayISO(), mins: Math.max(1, Math.round(secs / 60)) || d.mins, focus: d.cat === 'Putting' ? 'Putting' : d.cat === 'Short game' ? 'Chipping' : 'Drill', notes: d.name + (reps ? ' — ' + reps + ' reps' : '') });
-          store.data.log.unshift(e); store.save(); toast('Saved to your practice log');
+          if (addLog(e)) toast('Saved to your practice log'); // v1.0.1 FIX: sorted + capped via addLog
         } }))));
       listWrap.hidden = true;
       host.scrollIntoView({ block: 'nearest' });
@@ -722,7 +770,7 @@
         h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Delete entry from ' + e.date, text: '✕', onclick: () => { store.data.log = store.data.log.filter((x) => x.id !== e.id); store.save(); renderLog(); } }),
         e.notes ? h('div', { class: 'n', text: e.notes }) : null)));
       const mins = log.reduce((s, e) => s + e.mins, 0);
-      const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+      const weekAgo = isoLocal(new Date(Date.now() - 6 * 864e5)); // v1.0.1 FIX: local calendar date, 7-day window incl. today (was UTC → off-by-one)
       const wk = log.filter((e) => e.date >= weekAgo).reduce((s, e) => s + e.mins, 0);
       totals.textContent = '';
       [[log.length, 'Sessions'], [Math.round(mins / 60 * 10) / 10, 'Hours'], [wk, 'Min · 7 days'], [new Set(log.map((e) => e.focus)).size, 'Focus areas']]
@@ -731,8 +779,7 @@
     const addBtn = h('button', { class: 'btn primary', type: 'button', text: 'Add session', onclick: () => {
       const e = sanitizeLogEntry({ date: fDate.value, mins: fMins.value, focus: fFocus.value, notes: fNotes.value });
       if (!e || e.mins < 1) { toast('Enter a valid date and minutes (1–600)'); return; }
-      store.data.log.unshift(e); store.data.log.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-      store.save(); fNotes.value = ''; renderLog(); toast('Session logged');
+      addLog(e); fNotes.value = ''; renderLog(); toast('Session logged');
     } });
     const fileIn = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
     fileIn.addEventListener('change', () => {
@@ -744,6 +791,8 @@
         try {
           const parsed = JSON.parse(String(rd.result));
           if (!parsed || parsed.app !== 'golfcoach') throw new Error('not a Golf Coach backup');
+          // v1.0.1 FIX: missing/invalid data block used to sanitize to defaults and wipe everything
+          if (!parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) throw new Error('backup has no data section');
           if (!window.confirm('Replace your current progress with this backup?')) return;
           store.replace(parsed.data); showTab('plan'); toast('Backup restored');
         } catch (err) { toast('Could not import: ' + (err && err.message ? err.message : 'invalid file')); }
@@ -796,6 +845,7 @@
     }
     function nextPhaseRound() {
       stopCd();
+      if (round && !round.answered) { streak = 0; renderStats(); } // v1.0.1 FIX: a skipped round breaks the streak
       if (engine.club.kind !== 'full' || engine.swingId !== 'full') setClubSwing(engine.club.kind === 'full' ? engine.clubId : 'iron7', 'full');
       if (tempo.running) tempo.stop();
       const keys = engine.keys;
@@ -873,19 +923,20 @@
   }
 
   // ================================================================ boot
-  const ro = new ResizeObserver(() => kick());
+  const ro = new ResizeObserver(() => { R.invalidateSize(); kick(); }); // v1.0.1 PERF: renderer re-measures only on resize
   ro.observe($('.stage-wrap'));
   S.ghostPose = engine.poseAt(0);
   if (window.matchMedia('(max-width: 640px)').matches) $('#settings').open = false; // phones: coach panel closer to the stage
   buildTimeline();
   syncSettingsUI();
   S.cam = Object.assign({ zoom: 1 }, CAMS.face);
+  if (S.lefty) S.cam.yaw = 0;
   const startTab = (location.hash || '').replace('#', '');
   showTab(TABS[startTab] ? startTab : 'learn');
   statusEl.textContent = 'READY'; statusEl.classList.add('ready');
   if (!S.reduce && startTab !== 'setup' && startTab !== 'challenge') setPlaying(true); else kick();
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('golfcoach_sw_v1.0.0.js').catch(() => { /* offline cache is optional */ });
+    navigator.serviceWorker.register('golfcoach_sw_v1.0.1.js').catch(() => { /* offline cache is optional */ });
   }
 })();
