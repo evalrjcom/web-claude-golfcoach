@@ -1,4 +1,4 @@
-# Golf Coach v1.0.4 — User Guide
+# Golf Coach v1.0.5 — User Guide
 
 ## 1. The stage
 - **Play / Pause** (Space) runs the animation. **⏮ / ⏭** (← / →) jump between swing positions. **◀ / ▶** (`,` / `.`) step one frame. You can also drag the scrubber.
@@ -21,7 +21,7 @@
 1. **Setup tab:** learn the grip and the posture routine, then compare each club's spec column with the model column.
 2. **Learn tab:** step from P1 to P10 at 0.1× and read the checkpoints for each position. Turn on *Spoken coach* if you want the cues read out.
 3. **Drills tab:** start with the Rookie drills. *Watch demo* loads the right club, swing and camera.
-4. **Tempo tab:** start at 30/10 and move toward 24/8 as your contact improves. Use 2:1 for putts.
+4. **Tempo tab:** start at 30/10 and move toward 24/8 as your contact improves. Use 2:1 for putts. When you press Start, three soft ticks count you in before the first swing.
 5. **Faults tab:** pick your most common miss, then do its linked drills.
 6. **Plan tab:** follow the 4-week plan and log every session.
 7. **Challenge tab:** check that you can recognise each position and know the setup numbers.
@@ -44,6 +44,8 @@
 Plan checkboxes, the practice log, best scores and settings are stored only in this browser, in IndexedDB. Data from v1.0.0 and v1.0.1 moves across automatically the first time you open v1.0.2. **Export backup** downloads a JSON file. **Import backup** restores one: the file is checked and limited to 512 KB, and it replaces your current data after you confirm.
 
 When you save a drill to your log without running its timer, the log uses the drill's suggested minutes. If you ran the timer for at least 30 seconds, it logs the time you actually practised. Sessions can't be dated in the future.
+
+The practice log shows 60 sessions at a time; use **Show more** to reach older ones.
 
 ## 6. Screen stays on
 While tempo practice or a drill timer is running, the app asks the browser to keep the screen awake (Screen Wake Lock). The screen sleeps normally again when you stop. Browsers without Wake Lock just ignore this.

@@ -1,5 +1,5 @@
 /*!
- * golfcoach_render_worker_v1.0.4.js — Golf Coach v1.0.4 OffscreenCanvas render worker
+ * golfcoach_render_worker_v1.0.5.js — Golf Coach v1.0.5 OffscreenCanvas render worker
  * Pose solving + Canvas2D drawing run here so the page's main thread only handles input, HUD text and audio.
  * Protocol (main → worker):
  *   {type:'init', canvas: OffscreenCanvas}          transferable
@@ -10,7 +10,7 @@
  */
 'use strict';
 try {
-  importScripts('golfcoach_engine_v1.0.4.js');
+  importScripts('golfcoach_engine_v1.0.5.js');
 } catch (e) {
   self.postMessage({ type: 'error', message: 'engine failed to load in worker: ' + (e && e.message) });
 }
@@ -21,7 +21,7 @@ const nextFrame = typeof self.requestAnimationFrame === 'function'
   : (fn) => setTimeout(fn, 16);
 
 // v1.0.3: + teaching-layer flags
-const ALLOWED_O = ['plane', 'spine', 'angles', 'trail', 'ghost', 'headbox', 'guides', 'cues', 'pressure', 'dial', 'blur', 'tracer'];
+const ALLOWED_O = self.GolfEngine ? self.GolfEngine.OVERLAY_FLAGS : []; // v1.0.5: derived from the engine (was a second hand-kept copy)
 const num = (v, d) => (Number.isFinite(v) ? v : d);
 
 function draw() {

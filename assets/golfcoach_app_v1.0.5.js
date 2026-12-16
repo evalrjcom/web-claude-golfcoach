@@ -1,5 +1,5 @@
 /*!
- * golfcoach_app_v1.0.4.js — Golf Coach v1.0.4 application controller
+ * golfcoach_app_v1.0.5.js — Golf Coach v1.0.5 application controller
  * UI wiring for the stage (playback, camera, overlays), the seven coaching tabs, IndexedDB persistence,
  * Web Audio tempo trainer, Screen Wake Lock and the challenge games. Drawing runs in an OffscreenCanvas worker
  * when supported (main-thread fallback). Only same-origin requests (content JSON); no innerHTML.
@@ -7,11 +7,11 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.0.4';
+  const APP_VERSION = '1.0.5';
   const G = window.GolfEngine;
   const K = window.GolfContent;
-  const CONTENT_URL = 'assets/golfcoach_content_v1.0.4.json';
-  const WORKER_URL = 'assets/golfcoach_render_worker_v1.0.4.js';
+  const CONTENT_URL = 'assets/golfcoach_content_v1.0.5.json';
+  const WORKER_URL = 'assets/golfcoach_render_worker_v1.0.5.js';
   let D = null; // v1.0.2: coaching content is loaded + validated from JSON at boot (was a JS global)
   const statusEl = document.getElementById('status');
   if (!G || !K) { if (statusEl) statusEl.textContent = 'Engine failed to load'; return; }
@@ -65,8 +65,8 @@
   const STORE_KEY = 'golfcoach.v1';
   const FOCI = ['Putting', 'Chipping', 'Pitching', 'Irons', 'Woods / Driver', 'Drill', 'On-course', 'Fitness / mobility'];
   // v1.0.3: + teaching-layer toggles and guided playback
-  const SETTING_BOOLS = ['plane', 'spine', 'angles', 'trail', 'ghost', 'headbox', 'guides', 'speak', 'reduce', 'loop',
-    'cues', 'pressure', 'dial', 'blur', 'tracer', 'guided'];
+  // v1.0.5: overlay flags come from the engine (one list); only the non-overlay toggles are named here
+  const SETTING_BOOLS = G.OVERLAY_FLAGS.concat(['speak', 'reduce', 'loop', 'guided']);
   function isRealDate(iso) {
     const [y, m, d] = iso.split('-').map(Number);
     const dt = new Date(y, m - 1, d);
@@ -633,6 +633,7 @@
 
   // ================================================================ tempo trainer (Web Audio clock drives the animation)
   const tempo = (function () {
+    const COUNT_IN = 1.5; // v1.0.5: three soft ticks (one per half second) before the first swing so a beginner can find the rhythm
     let ac = null, running = false, start = 0, period = 0, timer = 0, nextCycle = 0, beep = true, gap = 2.5, preset = null;
     const beatEl = $('#tempoBeat'), dots = $$('#tempoBeat i');
     const now = () => (ac ? ac.currentTime : performance.now() / 1000);
@@ -678,7 +679,9 @@
         S.ghostPose = engine.poseAt(0); buildTimeline(); syncSettingsUI();
         period = engine.duration + gap;
         silence();
-        start = now() + 0.15; nextCycle = 0;
+        const fresh = !running; // count in only on a fresh start; changing preset while running re-phases immediately
+        start = now() + (fresh ? COUNT_IN : 0.15); nextCycle = 0;
+        if (fresh) for (let i = 0; i < 3; i++) tone(start - COUNT_IN + i * (COUNT_IN / 3), 440, 0.05);
         if (!running) wake.hold(); // v1.0.2: keep the screen on while practising to the beat (restart doesn't double-hold)
         running = true; S.mode = 'tempo'; setPlaying(false);
         clearInterval(timer); timer = setInterval(schedule, 25);
@@ -1003,14 +1006,16 @@
     const fFocus = h('select', null, FOCI.map((f) => h('option', { value: f, text: f })));
     const fNotes = h('textarea', { maxlength: '500', placeholder: 'What worked? What will you practise next time?' });
     const list = h('div'); const totals = h('div', { class: 'stats' });
+    let shown = 60; // v1.0.5: page the log (was a hard 60-entry cut-off that hid older sessions)
     function renderLog() {
       const log = store.data.log;
       list.textContent = '';
       if (!log.length) list.append(h('p', { class: 'small muted', text: 'No sessions yet — log your first practice above.' }));
-      log.slice(0, 60).forEach((e) => list.append(h('div', { class: 'log-entry' },
+      log.slice(0, shown).forEach((e) => list.append(h('div', { class: 'log-entry' },
         h('div', null, h('b', { text: e.date }), ' · ' + e.focus + ' · ' + e.mins + ' min'),
         h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Delete entry from ' + e.date, text: '✕', onclick: () => { store.data.log = store.data.log.filter((x) => x.id !== e.id); store.save(); renderLog(); } }),
         e.notes ? h('div', { class: 'n', text: e.notes }) : null)));
+      if (log.length > shown) list.append(h('button', { class: 'btn small', type: 'button', text: 'Show ' + Math.min(60, log.length - shown) + ' more (' + (log.length - shown) + ' older)', onclick: () => { shown += 60; renderLog(); } }));
       const mins = log.reduce((s, e) => s + e.mins, 0);
       const weekAgo = daysAgoISO(6); // v1.0.1 FIX: local calendar date, 7-day window incl. today (was UTC → off-by-one)
       const wk = log.filter((e) => e.date >= weekAgo).reduce((s, e) => s + e.mins, 0);
@@ -1077,6 +1082,21 @@
       ['Rookie', 'Club', 'Pro'].map((v) => h('button', { type: 'button', 'aria-pressed': String(v === diff), text: v, onclick: (e) => { diff = v; $$('button', diffChips).forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); reset(); } })));
     function stopCd() { clearInterval(cdTimer); cdTimer = 0; }
     cleanups.push(stopCd);
+    // v1.0.5 FIX: the Pro clock kept counting down while the tab was hidden (phone locked → round lost). Pause and resume it.
+    let cdCtx = null;
+    function runCd() {
+      stopCd();
+      cdTimer = setInterval(() => {
+        cd--; cdCtx.timerEl.textContent = Math.max(0, cd) + ' s';
+        if (cd <= 0) { stopCd(); answer(-1, null, cdCtx.answers, cdCtx.fb); }
+      }, 1000);
+    }
+    const onVis = () => {
+      if (!cdCtx || !round || round.answered || cd <= 0) return;
+      if (document.hidden) stopCd(); else runCd();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    cleanups.push(() => document.removeEventListener('visibilitychange', onVis));
     function reset() {
       stopCd(); score = 0; streak = 0; round = null; quiz = null; area.textContent = '';
       S.mode = 'normal'; S.seg = -1; diffChips.hidden = mode !== 'phase';
@@ -1109,7 +1129,7 @@
         h('div', { class: 'row end', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', text: 'Next →', onclick: nextPhaseRound }), h('button', { class: 'btn ghost', type: 'button', text: 'End game', onclick: reset })));
       if (diff === 'Pro') {
         cd = 6; timerEl.textContent = cd + ' s';
-        cdTimer = setInterval(() => { cd--; timerEl.textContent = Math.max(0, cd) + ' s'; if (cd <= 0) { stopCd(); answer(-1, null, answers, fb); } }, 1000);
+        cdCtx = { timerEl, answers, fb }; runCd();
       }
       if (isNarrow()) $('.stage-col').scrollIntoView({ behavior: S.reduce ? 'auto' : 'smooth', block: 'start' });
     }
@@ -1181,7 +1201,7 @@
   if (!S.reduce && startTab !== 'setup' && startTab !== 'challenge') setPlaying(true); else kick();
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('golfcoach_sw_v1.0.4.js').catch(() => { /* offline cache is optional */ });
+    navigator.serviceWorker.register('golfcoach_sw_v1.0.5.js').catch(() => { /* offline cache is optional */ });
   }
   window.GolfCoachDebug = Object.freeze({ get renderer() { return renderer.kind; }, get storage() { return store.backend; }, get wakeLock() { return wake.active; } });
   } // end startApp

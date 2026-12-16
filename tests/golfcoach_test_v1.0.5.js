@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /*!
- * golfcoach_test_v1.0.4.js — Golf Coach v1.0.4 CI checks (Node ≥ 18, no dependencies)
- * Run: node tests/golfcoach_test_v1.0.4.js   (exit code 1 on any failure)
+ * golfcoach_test_v1.0.5.js — Golf Coach v1.0.5 CI checks (Node ≥ 18, no dependencies)
+ * Run: node tests/golfcoach_test_v1.0.5.js   (exit code 1 on any failure)
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const VERSION = '1.0.4';
+const VERSION = '1.0.5';
 const rd = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 let fails = 0, passes = 0;
 function check(name, cond, detail) {
@@ -111,6 +111,18 @@ for (const tv of [Infinity, -Infinity, 1e9, -1, null, undefined, '5', {}]) check
 const appSrc = rd('assets/golfcoach_app_v' + VERSION + '.js');
 check('app: tab lookups use own-property check', !/!?TABS\[[a-zA-Z]+\]/.test(appSrc.replace(/TABS\[name\]\(arg\)/, '')));
 check('app: saved club/swing validated with hasOwn', appSrc.includes('hasOwn(G.CLUBS, s.club)') && appSrc.includes('hasOwn(G.SWINGS, s.swing)'));
+
+// ---- 7. v1.0.5 single settings list, favicon, workflow
+check('engine exports OVERLAY_FLAGS (12, frozen)', Array.isArray(G.OVERLAY_FLAGS) && G.OVERLAY_FLAGS.length === 12 && Object.isFrozen(G.OVERLAY_FLAGS));
+check('app derives SETTING_BOOLS from the engine', appSrc.includes('G.OVERLAY_FLAGS.concat('));
+check('worker derives its whitelist from the engine', rd('assets/golfcoach_render_worker_v' + VERSION + '.js').includes('GolfEngine.OVERLAY_FLAGS'));
+check('favicon.ico exists and is linked + precached', fs.existsSync(path.join(ROOT, 'favicon.ico')) && html.includes('href="favicon.ico"') && sw.includes('./favicon.ico'));
+const wf = rd('.github/workflows/golfcoach_ci_pages_v' + VERSION + '.yml');
+check('workflow name carries the version', wf.includes('(v' + VERSION + ')'));
+check('workflow runs the browser test and ships favicon', wf.includes('golfcoach_browser_v' + VERSION + '.js') && wf.includes('favicon.ico'));
+check('browser test file exists', fs.existsSync(path.join(ROOT, 'tests/golfcoach_browser_v' + VERSION + '.js')));
+check('app pauses the Pro clock when hidden', appSrc.includes('const onVis') && appSrc.includes('runCd()'));
+check('app has a tempo count-in', appSrc.includes('COUNT_IN') && appSrc.includes('const fresh = !running'));
 
 console.log((fails ? '✗ ' : '✓ ') + passes + ' passed, ' + fails + ' failed');
 process.exit(fails ? 1 : 0);

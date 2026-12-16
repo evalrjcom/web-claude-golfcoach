@@ -1,5 +1,5 @@
 /*!
- * golfcoach_engine_v1.0.4.js — Golf Coach v1.0.4 swing engine
+ * golfcoach_engine_v1.0.5.js — Golf Coach v1.0.5 swing engine
  * 3D forward/inverse-kinematics golfer, P1–P10 keyframe timeline, club setups,
  * and a dependency-free Canvas2D renderer with orbit camera and coaching overlays.
  *
@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
 
-  const VERSION = '1.0.4';
+  const VERSION = '1.0.5';
   const D2R = Math.PI / 180;
   const R2D = 180 / Math.PI;
   const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -1045,7 +1045,9 @@
     };
   }
 
-  const GolfEngine = { VERSION, CLUBS, SWINGS, BODY, createEngine, createRenderer, _test: { solvePose, measure, makeSetup, solveSetup, handGap, ik2 } };
+  // v1.0.5: single list of overlay flags — the app's saved settings and the render worker's whitelist both derive from it
+  const OVERLAY_FLAGS = Object.freeze(['plane', 'spine', 'angles', 'trail', 'ghost', 'headbox', 'guides', 'cues', 'pressure', 'dial', 'blur', 'tracer']);
+  const GolfEngine = { VERSION, OVERLAY_FLAGS, CLUBS, SWINGS, BODY, createEngine, createRenderer, _test: { solvePose, measure, makeSetup, solveSetup, handGap, ik2 } };
   if (typeof module !== 'undefined' && module.exports) module.exports = GolfEngine;
   else root.GolfEngine = GolfEngine;
 })(typeof window !== 'undefined' ? window : typeof self !== 'undefined' ? self : globalThis); // v1.0.2: also loads in a Worker

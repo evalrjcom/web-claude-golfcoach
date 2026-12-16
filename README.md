@@ -1,10 +1,12 @@
-# Golf Coach v1.0.4 — Beginner swing studio
+# Golf Coach v1.0.5 — Beginner swing studio
 
+> v1.0.5 implements the audit suggestions: Pro quiz clock pauses when hidden, a headless-browser test in CI, one shared overlay-flag list, a favicon, paged practice log and a tempo count-in.
+>
 > v1.0.4 is an audit release: prototype-key hardening (`#constructor`, saved club `toString`), correct minutes for drills saved without the timer, a DST-safe seven-day window, honest import results, and silent tempo stop. See the Developer Guide changelog.
 >
 > v1.0.3 adds a teaching layer to the animation: guided playback with a caption at each position, slow motion through impact, motion arrows, highlighted body parts, foot-pressure pads, a top-view rotation dial, club blur, an impact flash and a ball tracer.
 >
-> v1.0.2 added an OffscreenCanvas render worker, IndexedDB storage, JSON coaching content, a CI and Pages pipeline, Screen Wake Lock, Ctrl/⌘+scroll zoom, and an address posture solved to the hand-gap spec. See the changelog in docs/DEVELOPER_GUIDE_v1.0.4.md.
+> v1.0.2 added an OffscreenCanvas render worker, IndexedDB storage, JSON coaching content, a CI and Pages pipeline, Screen Wake Lock, Ctrl/⌘+scroll zoom, and an address posture solved to the hand-gap spec. See the changelog in docs/DEVELOPER_GUIDE_v1.0.5.md.
 
 **Live app:** https://evalrjcom.github.io/web-claude-golfcoach/
 
@@ -42,19 +44,21 @@ The app has no build step and no dependencies, and it makes no network requests.
 
 ```
 index.html                         entry point (CSP-locked)
-golfcoach_sw_v1.0.4.js             offline service worker
+golfcoach_sw_v1.0.5.js             offline service worker
 manifest.webmanifest
-assets/golfcoach_engine_v1.0.4.js         swing engine + renderer (browser, worker and Node)
-assets/golfcoach_render_worker_v1.0.4.js  OffscreenCanvas render worker
-assets/golfcoach_content_v1.0.4.json      coaching content (edit this to add drills etc.)
-assets/golfcoach_contentkit_v1.0.4.js     content loader + validator
-assets/golfcoach_app_v1.0.4.js            UI controller
-tests/golfcoach_test_v1.0.4.js            CI checks (node, no deps)
-.github/workflows/golfcoach_ci_pages_v1.0.4.yml  test → deploy to Pages
-assets/golfcoach_v1.0.4.css        styles
-assets/golfcoach_icon_v1.0.4.svg   icon
-docs/USER_GUIDE_v1.0.4.md
-docs/DEVELOPER_GUIDE_v1.0.4.md
+assets/golfcoach_engine_v1.0.5.js         swing engine + renderer (browser, worker and Node)
+assets/golfcoach_render_worker_v1.0.5.js  OffscreenCanvas render worker
+assets/golfcoach_content_v1.0.5.json      coaching content (edit this to add drills etc.)
+assets/golfcoach_contentkit_v1.0.5.js     content loader + validator
+assets/golfcoach_app_v1.0.5.js            UI controller
+tests/golfcoach_test_v1.0.5.js            CI unit checks (node, no deps)
+tests/golfcoach_browser_v1.0.5.js         CI browser checks (Playwright)
+favicon.ico                               site icon
+.github/workflows/golfcoach_ci_pages_v1.0.5.yml  test → deploy to Pages
+assets/golfcoach_v1.0.5.css        styles
+assets/golfcoach_icon_v1.0.5.svg   icon
+docs/USER_GUIDE_v1.0.5.md
+docs/DEVELOPER_GUIDE_v1.0.5.md
 ```
 
 ## Run locally
@@ -65,14 +69,14 @@ python3 -m http.server 8000   # then open http://localhost:8000
 
 ## Deploy
 
-Recommended: **Settings → Pages → Source: GitHub Actions**. The workflow `golfcoach_ci_pages_v1.0.4.yml` runs the tests on every push and deploys only when they pass.
+Recommended: **Settings → Pages → Source: GitHub Actions**. The workflow `golfcoach_ci_pages_v1.0.5.yml` runs the tests on every push and deploys only when they pass.
 
 Alternative with no CI gate: *Deploy from a branch* → `main` / `(root)`.
 
 ## Test
 
 ```bash
-node tests/golfcoach_test_v1.0.4.js
+node tests/golfcoach_test_v1.0.5.js
 ```
 
 The script checks that versions agree, that every referenced asset exists, that the content validates, and that every club and swing meets these engine invariants:
@@ -84,7 +88,7 @@ The script checks that versions agree, that every referenced asset exists, that 
 
 ## Editing coaching content
 
-Edit `assets/golfcoach_content_v1.0.4.json`, then run the test script. Invalid entries are listed and dropped instead of breaking the app. The field rules are in the Developer Guide.
+Edit `assets/golfcoach_content_v1.0.5.json`, then run the test script. Invalid entries are listed and dropped instead of breaking the app. The field rules are in the Developer Guide.
 
 ## Disclaimer
 

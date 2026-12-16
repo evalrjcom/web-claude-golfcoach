@@ -1,11 +1,11 @@
-/* golfcoach_sw_v1.0.4.js — Golf Coach v1.0.4 offline cache (same-origin GET only, versioned cache name) */
+/* golfcoach_sw_v1.0.5.js — Golf Coach v1.0.5 offline cache (same-origin GET only, versioned cache name) */
 'use strict';
-const CACHE = 'golfcoach-v1.0.4';
+const CACHE = 'golfcoach-v1.0.5';
 const ASSETS = [
-  './', './index.html', './manifest.webmanifest',
-  './assets/golfcoach_v1.0.4.css', './assets/golfcoach_engine_v1.0.4.js', './assets/golfcoach_contentkit_v1.0.4.js',
-  './assets/golfcoach_content_v1.0.4.json', './assets/golfcoach_render_worker_v1.0.4.js',
-  './assets/golfcoach_app_v1.0.4.js', './assets/golfcoach_icon_v1.0.4.svg'
+  './', './index.html', './manifest.webmanifest', './favicon.ico',
+  './assets/golfcoach_v1.0.5.css', './assets/golfcoach_engine_v1.0.5.js', './assets/golfcoach_contentkit_v1.0.5.js',
+  './assets/golfcoach_content_v1.0.5.json', './assets/golfcoach_render_worker_v1.0.5.js',
+  './assets/golfcoach_app_v1.0.5.js', './assets/golfcoach_icon_v1.0.5.svg'
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
