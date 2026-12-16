@@ -1,6 +1,6 @@
 /*!
- * golfcoach_contentkit_v1.0.3.js — Golf Coach v1.0.3 content loader + validator
- * Coaching content lives in golfcoach_content_v1.0.3.json so coaches can add drills, faults, quiz questions
+ * golfcoach_contentkit_v1.0.4.js — Golf Coach v1.0.4 content loader + validator
+ * Coaching content lives in golfcoach_content_v1.0.4.json so coaches can add drills, faults, quiz questions
  * or pro principles without touching code. Everything is validated before use:
  *   - fatal: a required section is missing or the wrong type → the app shows an error instead of half-working
  *   - per-entry: an invalid drill/fault/question is dropped with a warning; the rest still loads
@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
 
-  const VERSION = '1.0.3';
+  const VERSION = '1.0.4';
   const MAX_BYTES = 2 * 1024 * 1024;      // refuse absurd payloads before JSON.parse
   const MAX_STR = 800;                     // longest single text field
   const ID_RE = /^[a-z0-9_-]{1,32}$/;

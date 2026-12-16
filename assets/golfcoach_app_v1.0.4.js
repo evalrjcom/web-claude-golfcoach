@@ -1,5 +1,5 @@
 /*!
- * golfcoach_app_v1.0.3.js — Golf Coach v1.0.3 application controller
+ * golfcoach_app_v1.0.4.js — Golf Coach v1.0.4 application controller
  * UI wiring for the stage (playback, camera, overlays), the seven coaching tabs, IndexedDB persistence,
  * Web Audio tempo trainer, Screen Wake Lock and the challenge games. Drawing runs in an OffscreenCanvas worker
  * when supported (main-thread fallback). Only same-origin requests (content JSON); no innerHTML.
@@ -7,11 +7,11 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.0.3';
+  const APP_VERSION = '1.0.4';
   const G = window.GolfEngine;
   const K = window.GolfContent;
-  const CONTENT_URL = 'assets/golfcoach_content_v1.0.3.json';
-  const WORKER_URL = 'assets/golfcoach_render_worker_v1.0.3.js';
+  const CONTENT_URL = 'assets/golfcoach_content_v1.0.4.json';
+  const WORKER_URL = 'assets/golfcoach_render_worker_v1.0.4.js';
   let D = null; // v1.0.2: coaching content is loaded + validated from JSON at boot (was a JS global)
   const statusEl = document.getElementById('status');
   if (!G || !K) { if (statusEl) statusEl.textContent = 'Engine failed to load'; return; }
@@ -56,6 +56,10 @@
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   function isoLocal(d) { const z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
   function todayISO() { return isoLocal(new Date()); }
+  // v1.0.4 FIX: own-property lookup — `TABS['constructor']`, `#__proto__`, saved club 'toString' etc. used to be treated as valid keys
+  const hasOwn = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+  // v1.0.4 FIX: calendar-day arithmetic via setDate (24 h * n drifted a day across DST changes)
+  function daysAgoISO(n) { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return isoLocal(d); }
 
   // ================================================================ persistence (validated on read)
   const STORE_KEY = 'golfcoach.v1';
@@ -97,8 +101,8 @@
     if (!p || typeof p !== 'object') return out;
     const s = p.settings && typeof p.settings === 'object' ? p.settings : {};
     for (const k of SETTING_BOOLS) if (typeof s[k] === 'boolean') out.settings[k] = s[k];
-    if (typeof s.club === 'string' && G.CLUBS[s.club]) out.settings.club = s.club;
-    if (typeof s.swing === 'string' && G.SWINGS[s.swing]) out.settings.swing = s.swing;
+    if (hasOwn(G.CLUBS, s.club)) out.settings.club = s.club;
+    if (hasOwn(G.SWINGS, s.swing)) out.settings.swing = s.swing;
     if (s.hand === 'l' || s.hand === 'r') out.settings.hand = s.hand;
     if ([0.1, 0.25, 0.5, 1].includes(s.speed)) out.settings.speed = s.speed;
     if (p.plan && typeof p.plan === 'object') for (const k of Object.keys(p.plan)) if (/^w\d-s\d-t\d$/.test(k) && p.plan[k] === true) out.plan[k] = true;
@@ -632,6 +636,8 @@
     let ac = null, running = false, start = 0, period = 0, timer = 0, nextCycle = 0, beep = true, gap = 2.5, preset = null;
     const beatEl = $('#tempoBeat'), dots = $$('#tempoBeat i');
     const now = () => (ac ? ac.currentTime : performance.now() / 1000);
+    const live = new Set(); // v1.0.4 FIX: beeps scheduled up to 200 ms ahead kept sounding after Stop / preset change
+    function silence() { live.forEach((o) => { try { o.stop(); } catch (err) { /* already ended */ } }); live.clear(); }
     function tone(at, freq, dur) {
       if (!ac || !beep) return;
       const o = ac.createOscillator(), g = ac.createGain();
@@ -639,6 +645,7 @@
       g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.35, at + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
       o.connect(g).connect(ac.destination); o.start(at); o.stop(at + dur + 0.02);
+      live.add(o); o.onended = () => live.delete(o);
     }
     function beatsInCycle() { const tl = engine.timeline; return [tl.t[0], tl.t[tl.topIdx], tl.t[tl.impIdx]]; }
     function schedule() {
@@ -670,6 +677,7 @@
         engineSet({ club: wantClub, swing: wantSwing, tempo: { back: p.back / 30, down: p.down / 30 } });
         S.ghostPose = engine.poseAt(0); buildTimeline(); syncSettingsUI();
         period = engine.duration + gap;
+        silence();
         start = now() + 0.15; nextCycle = 0;
         if (!running) wake.hold(); // v1.0.2: keep the screen on while practising to the beat (restart doesn't double-hold)
         running = true; S.mode = 'tempo'; setPlaying(false);
@@ -678,7 +686,7 @@
       },
       stop() {
         if (!running) return;
-        running = false; clearInterval(timer); timer = 0;
+        running = false; clearInterval(timer); timer = 0; silence();
         wake.release();
         if (ac) ac.suspend().catch(() => {});
         engineSet({ tempo: null }); S.ghostPose = engine.poseAt(0); buildTimeline();
@@ -699,7 +707,7 @@
   let currentTab = 'learn';
   const TABS = { learn: panelLearn, setup: panelSetup, drills: panelDrills, tempo: panelTempo, faults: panelFaults, plan: panelPlan, challenge: panelChallenge };
   function showTab(name, arg) {
-    if (!TABS[name]) name = 'learn';
+    if (!hasOwn(TABS, name)) name = 'learn'; // v1.0.4 FIX: prototype keys
     if (currentTab === 'tempo' && name !== 'tempo') tempo.stop();
     if (currentTab === 'challenge' && name !== 'challenge') { S.mode = 'normal'; S.seg = -1; }
     cleanup();
@@ -712,7 +720,7 @@
     if (history.replaceState) history.replaceState(null, '', '#' + name);
   }
   $$('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
-  window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (TABS[t] && t !== currentTab) showTab(t); });
+  window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (hasOwn(TABS, t) && t !== currentTab) showTab(t); });
 
   function proCard(id, full) {
     const p = D.PROS[id]; if (!p) return null;
@@ -903,7 +911,8 @@
             repEl, h('button', { class: 'btn', type: 'button', 'aria-label': 'Add a rep', onclick: () => { reps++; repEl.textContent = reps; }, text: '+' }), h('span', { class: 'small muted', text: 'target ' + d.reps })),
           h('div', { class: 'row' }, timeEl, tbtn)),
         h('div', { class: 'row end', style: 'margin-top:10px' }, h('button', { class: 'btn', type: 'button', text: 'Save to practice log', onclick: () => {
-          const e = sanitizeLogEntry({ date: todayISO(), mins: Math.max(1, Math.round(secs / 60)) || d.mins, focus: d.cat === 'Putting' ? 'Putting' : d.cat === 'Short game' ? 'Chipping' : 'Drill', notes: d.name + (reps ? ' — ' + reps + ' reps' : '') });
+          // v1.0.4 FIX: no timer run -> use the drill's suggested minutes (Math.max(1, …) || d.mins never fell back, so 1 min was logged)
+          const e = sanitizeLogEntry({ date: todayISO(), mins: secs >= 30 ? Math.max(1, Math.round(secs / 60)) : d.mins, focus: d.cat === 'Putting' ? 'Putting' : d.cat === 'Short game' ? 'Chipping' : 'Drill', notes: d.name + (reps ? ' — ' + reps + ' reps' : '') });
           if (addLog(e)) toast('Saved to your practice log'); // v1.0.1 FIX: sorted + capped via addLog
         } }))));
       listWrap.hidden = true;
@@ -1003,7 +1012,7 @@
         h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Delete entry from ' + e.date, text: '✕', onclick: () => { store.data.log = store.data.log.filter((x) => x.id !== e.id); store.save(); renderLog(); } }),
         e.notes ? h('div', { class: 'n', text: e.notes }) : null)));
       const mins = log.reduce((s, e) => s + e.mins, 0);
-      const weekAgo = isoLocal(new Date(Date.now() - 6 * 864e5)); // v1.0.1 FIX: local calendar date, 7-day window incl. today (was UTC → off-by-one)
+      const weekAgo = daysAgoISO(6); // v1.0.1 FIX: local calendar date, 7-day window incl. today (was UTC → off-by-one)
       const wk = log.filter((e) => e.date >= weekAgo).reduce((s, e) => s + e.mins, 0);
       totals.textContent = '';
       [[log.length, 'Sessions'], [Math.round(mins / 60 * 10) / 10, 'Hours'], [wk, 'Min · 7 days'], [new Set(log.map((e) => e.focus)).size, 'Focus areas']]
@@ -1012,6 +1021,7 @@
     const addBtn = h('button', { class: 'btn primary', type: 'button', text: 'Add session', onclick: () => {
       const e = sanitizeLogEntry({ date: fDate.value, mins: fMins.value, focus: fFocus.value, notes: fNotes.value });
       if (!e || e.mins < 1) { toast('Enter a valid date and minutes (1–600)'); return; }
+      if (e.date > todayISO()) { toast('That date is in the future'); return; } // v1.0.4 FIX: the input's max goes stale if the page stays open past midnight
       addLog(e); fNotes.value = ''; renderLog(); toast('Session logged');
     } });
     const fileIn = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
@@ -1027,7 +1037,7 @@
           // v1.0.1 FIX: missing/invalid data block used to sanitize to defaults and wipe everything
           if (!parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) throw new Error('backup has no data section');
           if (!window.confirm('Replace your current progress with this backup?')) return;
-          store.replace(parsed.data); showTab('plan'); toast('Backup restored');
+          store.replace(parsed.data).then((ok) => { showTab('plan'); toast(ok ? 'Backup restored' : 'Backup loaded, but could not be saved on this device'); }); // v1.0.4 FIX: don't claim success when the write failed
         } catch (err) { toast('Could not import: ' + (err && err.message ? err.message : 'invalid file')); }
       };
       rd.onerror = () => toast('Could not read file');
@@ -1166,12 +1176,12 @@
   S.cam = Object.assign({ zoom: 1 }, CAMS.face);
   if (S.lefty) S.cam.yaw = 0;
   const startTab = (location.hash || '').replace('#', '');
-  showTab(TABS[startTab] ? startTab : 'learn');
+  showTab(hasOwn(TABS, startTab) ? startTab : 'learn');
   statusEl.textContent = 'READY'; statusEl.classList.add('ready');
   if (!S.reduce && startTab !== 'setup' && startTab !== 'challenge') setPlaying(true); else kick();
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('golfcoach_sw_v1.0.3.js').catch(() => { /* offline cache is optional */ });
+    navigator.serviceWorker.register('golfcoach_sw_v1.0.4.js').catch(() => { /* offline cache is optional */ });
   }
   window.GolfCoachDebug = Object.freeze({ get renderer() { return renderer.kind; }, get storage() { return store.backend; }, get wakeLock() { return wake.active; } });
   } // end startApp

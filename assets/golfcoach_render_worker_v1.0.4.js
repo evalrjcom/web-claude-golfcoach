@@ -1,5 +1,5 @@
 /*!
- * golfcoach_render_worker_v1.0.3.js — Golf Coach v1.0.3 OffscreenCanvas render worker
+ * golfcoach_render_worker_v1.0.4.js — Golf Coach v1.0.4 OffscreenCanvas render worker
  * Pose solving + Canvas2D drawing run here so the page's main thread only handles input, HUD text and audio.
  * Protocol (main → worker):
  *   {type:'init', canvas: OffscreenCanvas}          transferable
@@ -10,7 +10,7 @@
  */
 'use strict';
 try {
-  importScripts('golfcoach_engine_v1.0.3.js');
+  importScripts('golfcoach_engine_v1.0.4.js');
 } catch (e) {
   self.postMessage({ type: 'error', message: 'engine failed to load in worker: ' + (e && e.message) });
 }

@@ -1,4 +1,4 @@
-# golfcoach_ci_pages_v1.0.3.yml — Golf Coach v1.0.3 CI + GitHub Pages deploy
+# golfcoach_ci_pages_v1.0.4.yml — Golf Coach v1.0.4 CI + GitHub Pages deploy
 # One-time setup: repo Settings → Pages → Source: "GitHub Actions".
 # Every push to main runs the Node checks (versions, asset references, content validation, engine invariants);
 # only a green test job deploys. Pull requests run the tests without deploying.
@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: 20
       - name: Engine, content and version checks
-        run: node tests/golfcoach_test_v1.0.3.js
+        run: node tests/golfcoach_test_v1.0.4.js
       - name: Syntax check all scripts
         run: for f in assets/*.js golfcoach_sw_*.js tests/*.js; do node --check "$f"; done
 

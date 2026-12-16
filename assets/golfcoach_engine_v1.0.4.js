@@ -1,5 +1,5 @@
 /*!
- * golfcoach_engine_v1.0.3.js — Golf Coach v1.0.3 swing engine
+ * golfcoach_engine_v1.0.4.js — Golf Coach v1.0.4 swing engine
  * 3D forward/inverse-kinematics golfer, P1–P10 keyframe timeline, club setups,
  * and a dependency-free Canvas2D renderer with orbit camera and coaching overlays.
  *
@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
 
-  const VERSION = '1.0.3';
+  const VERSION = '1.0.4';
   const D2R = Math.PI / 180;
   const R2D = 180 / Math.PI;
   const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -512,8 +512,9 @@
     const api = {
       VERSION,
       set(opts) {
-        if (opts.club && CLUBS[opts.club]) st.clubId = opts.club;
-        if (opts.swing && SWINGS[opts.swing]) st.swingId = opts.swing;
+        // v1.0.4 FIX: own-property check — 'constructor' / '__proto__' / 'toString' used to pass `CLUBS[id]` and produced NaN poses
+        if (typeof opts.club === 'string' && Object.prototype.hasOwnProperty.call(CLUBS, opts.club)) st.clubId = opts.club;
+        if (typeof opts.swing === 'string' && Object.prototype.hasOwnProperty.call(SWINGS, opts.swing)) st.swingId = opts.swing;
         if ('tempo' in opts) {
           const tp = opts.tempo;
           st.tempo = tp && isFinite(tp.back) && isFinite(tp.down) && tp.back > 0.05 && tp.down > 0.02

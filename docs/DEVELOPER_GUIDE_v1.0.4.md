@@ -1,9 +1,9 @@
-# Golf Coach v1.0.3 — Developer Guide
+# Golf Coach v1.0.4 — Developer Guide
 
 ## Architecture
 The app is static and has no build step. Script load order is: engine, then contentkit, then app. Boot is asynchronous: the content JSON and the IndexedDB state load in parallel, then `startApp()` builds the UI.
 
-- **`assets/golfcoach_engine_v1.0.3.js`** (`window.GolfEngine`, or `module.exports` in Node)
+- **`assets/golfcoach_engine_v1.0.4.js`** (`window.GolfEngine`, or `module.exports` in Node)
   - World frame for a right-handed golfer: +x points to the target, +y is up, +z points from the golfer toward the ball. Units are metres.
   - `CLUBS` holds one setup per club: length, lie, address lie (`addrLie`), stance, ball x, hands z, address and impact shaft lean, spine bend and tilt, pelvis offsets and weight spec.
   - Keyframes: `FULL_KEYS` (P1–P10), `CHIP_KEYS` and `PUTT_KEYS`. Each key sets these channels:
@@ -28,16 +28,16 @@ The app is static and has no build step. Script load order is: engine, then cont
   - `measure()` turns a solved pose into coaching metrics. Lead-side weight is a centre-of-mass proxy anchored to each club's address spec.
   - Club and hand paths are precomputed at 240 Hz when the setup is rebuilt, so the path overlay costs O(1) per frame.
   - Renderer: perspective projection with an orbit camera and a painter's sort of capsules, spheres and polygons. It sizes for devicePixelRatio (capped at 2) and has a left-handed mirror.
-- **`assets/golfcoach_content_v1.0.3.json`**: coaching content. **`assets/golfcoach_contentkit_v1.0.3.js`** (`window.GolfContent`, or `module.exports` in Node) loads it with a 10 s timeout and a 2 MB limit, then validates it:
+- **`assets/golfcoach_content_v1.0.4.json`**: coaching content. **`assets/golfcoach_contentkit_v1.0.4.js`** (`window.GolfContent`, or `module.exports` in Node) loads it with a 10 s timeout and a 2 MB limit, then validates it:
   - Missing sections are fatal; the app shows an error card with a Retry button.
   - Invalid entries are dropped with console warnings.
   - Cross-references are checked: faults to drill ids, phases to pro ids, and presets to club, swing and camera.
   - Keys are copied from a whitelist (safe against prototype pollution), and the result is deep-frozen.
-- **`assets/golfcoach_render_worker_v1.0.3.js`**: the page transfers `#stage` to an OffscreenCanvas. The worker runs its own engine instance, kept in sync through `config` messages sent from `engineSet()`. Frame messages are small and coalesced (latest frame wins) to one draw per worker rAF.
+- **`assets/golfcoach_render_worker_v1.0.4.js`**: the page transfers `#stage` to an OffscreenCanvas. The worker runs its own engine instance, kept in sync through `config` messages sent from `engineSet()`. Frame messages are small and coalesced (latest frame wins) to one draw per worker rAF.
   - If OffscreenCanvas or workers are missing, the page draws on the main thread instead.
   - A worker error swaps in a fresh `<canvas>` (a transferred canvas can never get a 2D context again) and rebinds the listeners.
   - `?noworker` forces the main-thread path.
-- **`assets/golfcoach_app_v1.0.3.js`**: controller.
+- **`assets/golfcoach_app_v1.0.4.js`**: controller.
   - The rAF loop runs only while playing, while tempo practice is on, or while the camera is tweening.
   - Panels for the seven tabs are built with `h()`, a DOM builder that only uses textContent.
   - The tempo trainer schedules tones on the Web Audio clock with 200 ms lookahead, and animation time is derived from the same clock.
@@ -68,13 +68,13 @@ All fields are strings of at most 800 characters unless noted.
 
 ## Testing
 ```bash
-node tests/golfcoach_test_v1.0.3.js   # 143 checks; the CI runs the same script before every deploy
+node tests/golfcoach_test_v1.0.4.js   # 143 checks; the CI runs the same script before every deploy
 python3 -m http.server 8000
 ```
 The engine's `_test` export includes `solveSetup` and `handGap` for posture experiments.
 
 ## CI / deploy
-`.github/workflows/golfcoach_ci_pages_v1.0.3.yml`:
+`.github/workflows/golfcoach_ci_pages_v1.0.4.yml`:
 1. A `test` job runs on Node 20 and executes the checks plus `node --check` on every script.
 2. If the tests pass on `main`, a `deploy` job copies only the runtime files into `_site` and publishes them with `deploy-pages@v4`.
 3. Set the Pages source to **GitHub Actions** once.
@@ -134,6 +134,16 @@ Each element has its own overlay flag (`cues pressure dial blur tracer`), and th
 - Manual navigation cancels a hold.
 
 ## Changelog
+
+### v1.0.4 (audit release)
+In-code markers: every change is tagged `v1.0.4 FIX`.
+- **Prototype keys.** `engine.set({club:'constructor'})`, a saved setting of `toString`, a hash of `#__proto__` or `#constructor` all passed truthy lookups (`CLUBS[id]`, `TABS[name]`). The result was NaN poses (blank stage) or a blank or throwing tab. All lookups now use an own-property check (`hasOwn`), and the engine also requires a string id.
+- **Drill log minutes.** `Math.max(1, …) || d.mins` never fell back, so a drill saved without running the timer logged 1 minute. It now logs the drill's suggested minutes, and a timed run of at least 30 s logs the timed minutes.
+- **Seven-day window.** The window used `Date.now() - 6 × 24 h`, which can land on the wrong calendar day across a DST change. It now uses `setDate`.
+- **Future dates.** The log date input's `max` goes stale if the page stays open past midnight, and an imported backup can hold future dates. Adding a session with a future date is rejected against a fresh "today".
+- **Import.** "Backup restored" showed even if the write failed. It now reports the real result.
+- **Tempo trainer.** Beeps scheduled up to 200 ms ahead kept sounding after Stop, and doubled when you changed preset while running. Live oscillators are now tracked and silenced.
+- Tests: checks added for prototype keys, non-string ids, junk tempo, hostile time values and the own-property lookups.
 
 ### v1.0.3 (intuitive animation)
 - Added the teaching layer and guided playback described above, with toggles in Training setup, the **M** shortcut and a "How to read the animation" legend on the Learn tab.

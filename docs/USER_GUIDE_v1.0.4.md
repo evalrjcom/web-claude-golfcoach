@@ -1,4 +1,4 @@
-# Golf Coach v1.0.3 — User Guide
+# Golf Coach v1.0.4 — User Guide
 
 ## 1. The stage
 - **Play / Pause** (Space) runs the animation. **⏮ / ⏭** (← / →) jump between swing positions. **◀ / ▶** (`,` / `.`) step one frame. You can also drag the scrubber.
@@ -42,6 +42,8 @@
 
 ## 5. Your data
 Plan checkboxes, the practice log, best scores and settings are stored only in this browser, in IndexedDB. Data from v1.0.0 and v1.0.1 moves across automatically the first time you open v1.0.2. **Export backup** downloads a JSON file. **Import backup** restores one: the file is checked and limited to 512 KB, and it replaces your current data after you confirm.
+
+When you save a drill to your log without running its timer, the log uses the drill's suggested minutes. If you ran the timer for at least 30 seconds, it logs the time you actually practised. Sessions can't be dated in the future.
 
 ## 6. Screen stays on
 While tempo practice or a drill timer is running, the app asks the browser to keep the screen awake (Screen Wake Lock). The screen sleeps normally again when you stop. Browsers without Wake Lock just ignore this.

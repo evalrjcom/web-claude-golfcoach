@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /*!
- * golfcoach_test_v1.0.3.js — Golf Coach v1.0.3 CI checks (Node ≥ 18, no dependencies)
- * Run: node tests/golfcoach_test_v1.0.3.js   (exit code 1 on any failure)
+ * golfcoach_test_v1.0.4.js — Golf Coach v1.0.4 CI checks (Node ≥ 18, no dependencies)
+ * Run: node tests/golfcoach_test_v1.0.4.js   (exit code 1 on any failure)
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 const rd = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 let fails = 0, passes = 0;
 function check(name, cond, detail) {
@@ -92,6 +92,25 @@ check('fx: still during lead-in (no motion)', Math.abs(fxA.mn.hipTurn - fxA.m.hi
 check('fx: hips turning toward target in downswing', fxD.mn.hipTurn < fxD.m.hipTurn);
 check('fx: weight moving to lead side in downswing', fxD.mn.leadWeight > fxD.m.leadWeight);
 check('fx: NaN-safe', Number.isFinite(e.fx(NaN).m.spineFwd));
+
+// ---- 6. v1.0.4 input hardening
+// Prototype keys used to pass `CLUBS[id]` / `SWINGS[id]` and produced NaN poses.
+const eh = G.createEngine();
+for (const bad of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+  eh.set({ club: bad, swing: bad });
+  check('set(' + bad + ') keeps a real club/swing', Object.prototype.hasOwnProperty.call(G.CLUBS, eh.clubId) && Object.prototype.hasOwnProperty.call(G.SWINGS, eh.swingId), eh.clubId + '/' + eh.swingId);
+  check('set(' + bad + ') poses stay finite', finite(eh.poseAt(eh.duration * 0.6)));
+}
+eh.set({ club: 7, swing: {} });
+check('set() ignores non-string ids', Object.prototype.hasOwnProperty.call(G.CLUBS, eh.clubId));
+for (const tp of [{ back: 0, down: 0 }, { back: -1, down: 1 }, { back: NaN, down: 1 }, { back: 'a', down: {} }, { back: Infinity, down: Infinity }]) {
+  eh.set({ club: 'iron7', swing: 'full', tempo: tp });
+  check('junk tempo ' + JSON.stringify(tp) + ' → finite duration', Number.isFinite(eh.duration) && eh.duration > 0);
+}
+for (const tv of [Infinity, -Infinity, 1e9, -1, null, undefined, '5', {}]) check('poseAt(' + String(tv) + ') finite', finite(eh.poseAt(tv)));
+const appSrc = rd('assets/golfcoach_app_v' + VERSION + '.js');
+check('app: tab lookups use own-property check', !/!?TABS\[[a-zA-Z]+\]/.test(appSrc.replace(/TABS\[name\]\(arg\)/, '')));
+check('app: saved club/swing validated with hasOwn', appSrc.includes('hasOwn(G.CLUBS, s.club)') && appSrc.includes('hasOwn(G.SWINGS, s.swing)'));
 
 console.log((fails ? '✗ ' : '✓ ') + passes + ' passed, ' + fails + ' failed');
 process.exit(fails ? 1 : 0);
